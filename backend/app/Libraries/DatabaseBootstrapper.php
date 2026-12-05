@@ -43,6 +43,22 @@ class DatabaseBootstrapper
                     'department_id' => ['type' => 'INT', 'constraint' => 11, 'null' => true],
                 ]);
             }
+
+            if ($db->tableExists('students')) {
+                $forge = \Config\Database::forge();
+                if (!$db->fieldExists('username', 'students')) {
+                    $forge->addColumn('students', ['username' => ['type' => 'VARCHAR', 'constraint' => 100, 'null' => true]]);
+                }
+                if (!$db->fieldExists('password', 'students')) {
+                    $forge->addColumn('students', ['password' => ['type' => 'VARCHAR', 'constraint' => 255, 'null' => true]]);
+                }
+                if (!$db->fieldExists('raw_password', 'students')) {
+                    $forge->addColumn('students', ['raw_password' => ['type' => 'VARCHAR', 'constraint' => 100, 'null' => true]]);
+                }
+                if (!$db->fieldExists('avatar', 'students')) {
+                    $forge->addColumn('students', ['avatar' => ['type' => 'TEXT', 'null' => true]]);
+                }
+            }
             self::$bootstrapped = true;
         } catch (\Throwable $e) {
             log_message('error', 'DatabaseBootstrapper error: ' . $e->getMessage());

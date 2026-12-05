@@ -407,26 +407,28 @@ class StudentController extends BaseApiController
             log_message('error', 'Error syncing user record: ' . $e->getMessage());
         }
 
-        // 2. Only insert into student_enrollments & student_enrolled_modules if a real course/track is explicitly provided
+        // 2. Only insert into student_enrollments, modules, fee invoice & progress if a real course/track is explicitly provided
         $rawTrack = trim((string) ($input['track'] ?? ''));
         $isRealTrack = $rawTrack !== '' && !in_array(strtolower($rawTrack), ['general', 'none', 'unassigned', 'not enrolled'], true);
 
-        if ($isRealTrack) {
-            $batch = !empty($input['batch']) ? trim((string) $input['batch']) : '';
-            $plan = $input['fee_plan'] ?? 'Standard';
-            $instructionalDays = (int) ($input['instructional_days'] ?? 0);
+        $track = $isRealTrack ? $rawTrack : '';
+        $batch = $isRealTrack && !empty($input['batch']) ? trim((string) $input['batch']) : '';
+        $plan = $input['fee_plan'] ?? 'Standard';
+        $instructionalDays = $isRealTrack ? (int) ($input['instructional_days'] ?? 0) : 0;
+        $modules = ($isRealTrack && is_array($input['module_chunks'] ?? null)) ? $input['module_chunks'] : [];
 
+        if ($isRealTrack) {
             $enrollmentModel = new StudentEnrollmentModel();
             $enrollmentData = [
                 'student_id' => $studentId,
                 'student_code' => $studentCode,
-                'track' => $rawTrack,
+                'track' => $track,
                 'category' => $input['category'] ?? 'General',
                 'batch_id' => $batch,
                 'start_date' => date('Y-m-d'),
                 'end_date' => date('Y-m-d', strtotime('+4 months')),
                 'total_days' => $instructionalDays,
-                'total_modules' => is_array($input['module_chunks'] ?? null) ? count($input['module_chunks']) : 0,
+                'total_modules' => count($modules),
                 'status' => 'Active',
                 'tuition_fee' => (float) ($input['tuition_fee'] ?? 0),
                 'plan' => $plan,
@@ -436,9 +438,9 @@ class StudentController extends BaseApiController
             ];
             $enrollmentModel->insert($enrollmentData);
 
-            if (!empty($input['module_chunks']) && is_array($input['module_chunks'])) {
+            if (!empty($modules)) {
                 $moduleModel = new StudentModuleModel();
-                foreach ($input['module_chunks'] as $idx => $m) {
+                foreach ($modules as $idx => $m) {
                     $moduleModel->insert([
                         'student_id' => $studentId,
                         'student_code' => $studentCode,
@@ -458,60 +460,64 @@ class StudentController extends BaseApiController
             }
         }
 
-        // 4. Initialize Fee Invoice
-        try {
-            $feeModel = new FeeInvoiceModel();
-            $feeModel->insert([
-                'invoice_no' => 'INV-2026-' . str_pad((string) rand(100, 999), 3, '0', STR_PAD_LEFT),
-                'student_id' => $studentId,
-                'student_code' => $studentCode,
-                'student_name' => $studentData['full_name'],
-                'track' => $track,
-                'batch_code' => $batch,
-                'total_amount' => 4500.00,
-                'paid_amount' => 0.00,
-                'balance_amount' => 4500.00,
-                'due_date' => date('Y-m-d', strtotime('+30 days')),
-                'status' => 'Pending',
-                'created_at' => $now,
-                'updated_at' => $now,
-            ]);
-        } catch (\Throwable $e) {
-            log_message('error', 'Error initializing fee invoice: ' . $e->getMessage());
-        }
-
-        // 5. Initialize Student Progress record
-        try {
-            $progressModel = new ProgressModel();
-            $existingProgress = $progressModel->where('student_code', $studentCode)->first();
-            $progressData = [
-                'student_id' => $studentId,
-                'student_code' => $studentCode,
-                'track' => $track,
-                'batch_code' => $batch,
-                'cumulative_gpa' => 4.00,
-                'percentile' => 'Top 10%',
-                'syllabus_completed_credits' => 0,
-                'syllabus_total_credits' => $instructionalDays,
-                'average_score' => 100,
-                'attendance_rate' => 100,
-                'cleared_milestones' => 0,
-                'total_milestones' => 5,
-                'created_at' => $now,
-                'updated_at' => $now,
-            ];
-            if ($existingProgress) {
-                $progressModel->update($existingProgress['id'], $progressData);
-            } else {
-                $progressModel->insert($progressData);
+        // 4. Initialize Fee Invoice & Progress only when enrolled in a course
+        if ($isRealTrack) {
+            $tuitionFee = (float) ($input['tuition_fee'] ?? 0);
+            if ($tuitionFee > 0) {
+                try {
+                    $feeModel = new FeeInvoiceModel();
+                    $feeModel->insert([
+                        'invoice_no' => 'INV-2026-' . str_pad((string) rand(100, 999), 3, '0', STR_PAD_LEFT),
+                        'student_id' => $studentId,
+                        'student_code' => $studentCode,
+                        'student_name' => $studentData['full_name'],
+                        'track' => $track,
+                        'batch_code' => $batch,
+                        'total_amount' => $tuitionFee,
+                        'paid_amount' => 0.00,
+                        'balance_amount' => $tuitionFee,
+                        'due_date' => date('Y-m-d', strtotime('+30 days')),
+                        'status' => 'Pending',
+                        'created_at' => $now,
+                        'updated_at' => $now,
+                    ]);
+                } catch (\Throwable $e) {
+                    log_message('error', 'Error initializing fee invoice: ' . $e->getMessage());
+                }
             }
-        } catch (\Throwable $e) {
-            log_message('error', 'Error initializing student progress: ' . $e->getMessage());
+
+            try {
+                $progressModel = new ProgressModel();
+                $existingProgress = $progressModel->where('student_code', $studentCode)->first();
+                $progressData = [
+                    'student_id' => $studentId,
+                    'student_code' => $studentCode,
+                    'track' => $track,
+                    'batch_code' => $batch,
+                    'cumulative_gpa' => 4.00,
+                    'percentile' => 'Top 10%',
+                    'syllabus_completed_credits' => 0,
+                    'syllabus_total_credits' => $instructionalDays,
+                    'average_score' => 100,
+                    'attendance_rate' => 100,
+                    'cleared_milestones' => 0,
+                    'total_milestones' => 5,
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ];
+                if ($existingProgress) {
+                    $progressModel->update($existingProgress['id'], $progressData);
+                } else {
+                    $progressModel->insert($progressData);
+                }
+            } catch (\Throwable $e) {
+                log_message('error', 'Error initializing student progress: ' . $e->getMessage());
+            }
         }
 
         $responseData = array_merge($studentData, [
             'id' => (int) $studentId,
-            'course_mode' => $input['course_mode'] ?? 'custom',
+            'course_mode' => $isRealTrack ? ($input['course_mode'] ?? 'standard') : 'unassigned',
             'track' => $track,
             'batch' => $batch,
             'instructional_days' => $instructionalDays,
