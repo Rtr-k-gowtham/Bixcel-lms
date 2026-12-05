@@ -18,7 +18,6 @@ import { UserProfileScreen } from './components/profile/UserProfileScreen'
 import CourseManagement from './components/courses/CourseManagement'
 import ModuleLibrary from './components/modules/ModuleLibrary'
 import StudentManagement from './components/students/StudentManagement'
-import CourseOnboarding from './components/courses/CourseOnboarding'
 import BatchManagement from './components/batches/BatchManagement'
 import TutorManagement from './components/tutors/TutorManagement'
 import FeesPayment from './components/fees/FeesPayment'
@@ -272,12 +271,10 @@ function Dashboard({ currentUser, onLogout }) {
                 ? 'Module Library'
                 : currentTab === 'students'
                   ? 'Student Master'
-                  : currentTab === 'onboarding'
-                    ? 'Course Onboarding'
+                  : currentTab === 'onboarding' || currentTab === 'admissions'
+                    ? 'Student Admission & Onboarding'
                     : currentTab === 'tutors'
                       ? 'Tutor Management & Allocation'
-                      : currentTab === 'admissions'
-                        ? 'Student Admission Wizard'
                       : currentTab === 'batches'
                         ? 'Batch Management'
                         : currentTab === 'timetable'
@@ -396,22 +393,13 @@ function Dashboard({ currentUser, onLogout }) {
               initialTab="directory"
               onOpenAdmissionWizard={(studentId = null) => {
                 setPreselectedAdmissionStudentId(studentId)
-                handleTabChange('admissions')
+                handleTabChange('onboarding')
               }}
             />
-          ) : currentTab === 'admissions' ? (
+          ) : currentTab === 'admissions' || currentTab === 'onboarding' ? (
             <StudentAdmissionWizard
               currentUser={currentUser}
               preselectedStudentId={preselectedAdmissionStudentId}
-            />
-          ) : currentTab === 'onboarding' ? (
-            <CourseOnboarding
-              onNavigateToStudents={() => handleTabChange('students')}
-              onNavigateToCourses={() => handleTabChange('courses')}
-              onOpenAdmissionWizard={(studentId = null) => {
-                setPreselectedAdmissionStudentId(studentId)
-                handleTabChange('admissions')
-              }}
             />
           ) : currentTab === 'departments' ? (
             <DepartmentMaster onNavigateToModules={() => handleTabChange('modules')} />
