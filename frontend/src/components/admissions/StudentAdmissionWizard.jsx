@@ -1853,7 +1853,7 @@ export function StudentAdmissionWizard({ currentUser, initialMode = 'list', pres
                       className="w-full sm:w-64 px-2.5 py-1 text-xs rounded border border-light-outline-variant bg-white dark:bg-dark-surface"
                     />
                   </div>
-                  <div className="max-h-48 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-2 p-2 rounded border border-light-outline-variant bg-white dark:bg-dark-surface">
+                  <div className="max-h-72 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 p-2.5 rounded border border-light-outline-variant bg-white dark:bg-dark-surface">
                     {filteredModules.length === 0 ? (
                       <div className="col-span-full text-xs text-light-on-surface-variant py-3 text-center">
                         No modules found in Module Master.
@@ -1870,6 +1870,9 @@ export function StudentAdmissionWizard({ currentUser, initialMode = 'list', pres
                               0
                             )
                           : 0
+                        const modDays =
+                          Number(mod.duration_days || mod.days) ||
+                          (Array.isArray(mod.curriculum_lessons) ? mod.curriculum_lessons.length : 0)
                         return (
                           <button
                             key={modKey}
@@ -1884,7 +1887,7 @@ export function StudentAdmissionWizard({ currentUser, initialMode = 'list', pres
                             <div className="min-w-0">
                               <div className="text-xs font-semibold truncate">{mod.title}</div>
                               <div className="text-[10px] text-light-on-surface-variant">
-                                {mod.code} • {mod.duration_days || 0} Days
+                                {mod.code} • {modDays} Days
                                 {lessonCount > 0 ? ` • ${lessonCount} Lessons` : ''}
                               </div>
                             </div>
@@ -2051,7 +2054,7 @@ export function StudentAdmissionWizard({ currentUser, initialMode = 'list', pres
 
                           {/* Collapsible Body */}
                           {isExpanded && (
-                            <div className="p-3.5 flex flex-col gap-3 max-h-96 overflow-y-auto bg-light-surface-container-low/20">
+                            <div className="p-3.5 space-y-3 max-h-[540px] overflow-y-auto bg-light-surface-container-low/20">
                               {daysArr.length === 0 ? (
                                 <div className="text-xs text-light-on-surface-variant italic py-2 text-center">
                                   No day-wise lessons defined for this module ({mod.duration_days || 0} Days).
@@ -2064,7 +2067,7 @@ export function StudentAdmissionWizard({ currentUser, initialMode = 'list', pres
                                   return (
                                     <div
                                       key={dayIdx}
-                                      className="rounded-lg border border-light-outline-variant/80 bg-white dark:bg-dark-surface overflow-hidden shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
+                                      className="rounded-lg border border-light-outline-variant/80 bg-white dark:bg-dark-surface shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
                                     >
                                       <div className="flex items-center justify-between gap-2 px-3 py-2 bg-light-surface-container-low/60 border-b border-light-outline-variant/60">
                                         <label className="flex items-center gap-2 text-xs font-bold cursor-pointer text-light-on-surface">
