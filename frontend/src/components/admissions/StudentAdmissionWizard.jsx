@@ -30,6 +30,57 @@ import {
 
 const todayISO = () => new Date().toISOString().slice(0, 10)
 
+const getLessonVisualMeta = (lesson) => {
+  const typeStr = String(lesson?.type || '').toLowerCase()
+  const formatStr = String(lesson?.format || '').toLowerCase()
+
+  if (typeStr === 'test' || formatStr.includes('exam') || formatStr.includes('assessment')) {
+    return {
+      kind: 'test',
+      label: 'Test',
+      icon: 'fact_check',
+      badgeCls: 'bg-rose-100 text-rose-800 border-rose-200',
+      cardCls: 'border-rose-200/90 border-l-4 border-l-rose-500 bg-rose-50/45 hover:bg-rose-50/80',
+      iconCls: 'text-rose-600',
+    }
+  }
+  if (typeStr === 'quiz') {
+    return {
+      kind: 'quiz',
+      label: 'Quiz',
+      icon: 'quiz',
+      badgeCls: 'bg-amber-100 text-amber-800 border-amber-200',
+      cardCls: 'border-amber-200/90 border-l-4 border-l-amber-500 bg-amber-50/45 hover:bg-amber-50/80',
+      iconCls: 'text-amber-600',
+    }
+  }
+  if (
+    typeStr === 'task' ||
+    formatStr.includes('lab') ||
+    formatStr.includes('practicum') ||
+    formatStr.includes('workshop') ||
+    formatStr.includes('assignment')
+  ) {
+    const isLab = formatStr.includes('lab') || formatStr.includes('practicum')
+    return {
+      kind: 'lab',
+      label: isLab ? 'Lab' : 'Task',
+      icon: isLab ? 'science' : 'assignment',
+      badgeCls: 'bg-violet-100 text-violet-800 border-violet-200',
+      cardCls: 'border-violet-200/90 border-l-4 border-l-violet-500 bg-violet-50/45 hover:bg-violet-50/80',
+      iconCls: 'text-violet-600',
+    }
+  }
+  return {
+    kind: 'lesson',
+    label: 'Lesson',
+    icon: 'menu_book',
+    badgeCls: 'bg-sky-100 text-sky-800 border-sky-200',
+    cardCls: 'border-sky-200/90 border-l-4 border-l-sky-500 bg-sky-50/45 hover:bg-sky-50/80',
+    iconCls: 'text-sky-600',
+  }
+}
+
 const createInitialForm = (nextAdmNo = '') => ({
   id: null,
   admission_no: nextAdmNo,
@@ -1858,55 +1909,130 @@ export function StudentAdmissionWizard({ currentUser, initialMode = 'list', pres
 
                 {/* Collapsible Selected Modules & Lesson Customization */}
                 {(form.custom_modules || []).length > 0 && (
-                  <div className="flex flex-col gap-2">
-                    <div className="text-xs font-semibold text-light-on-surface">
-                      Customize Modules &amp; Lessons (Click a module to expand/collapse)
+                  <div className="flex flex-col gap-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-xs font-bold text-light-on-surface flex items-center gap-1.5">
+                        <span className="material-symbols-outlined text-[16px] text-light-primary">tune</span>
+                        Customize Modules &amp; Curriculum Items
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 text-[10px] font-semibold">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-100 text-sky-800 border border-sky-200">
+                          <span className="material-symbols-outlined text-[12px]">menu_book</span> Lesson
+                        </span>
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-violet-100 text-violet-800 border border-violet-200">
+                          <span className="material-symbols-outlined text-[12px]">science</span> Lab / Task
+                        </span>
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200">
+                          <span className="material-symbols-outlined text-[12px]">quiz</span> Quiz
+                        </span>
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-200">
+                          <span className="material-symbols-outlined text-[12px]">fact_check</span> Test
+                        </span>
+                      </div>
                     </div>
+
                     {(form.custom_modules || []).map((mod) => {
                       const modKey = String(mod.id ?? mod.code)
                       const isExpanded = !!expandedModuleIds[modKey]
                       const daysArr = Array.isArray(mod.curriculum_lessons) ? mod.curriculum_lessons : []
+
+                      // Count selected items by type for header badges
+                      const typeCounts = { lesson: 0, lab: 0, quiz: 0, test: 0 }
+                      daysArr.forEach((d) => {
+                        ;(d.lessons || []).forEach((l) => {
+                          if (l.selected !== false) {
+                            const meta = getLessonVisualMeta(l)
+                            typeCounts[meta.kind] = (typeCounts[meta.kind] || 0) + 1
+                          }
+                        })
+                      })
+
                       return (
                         <div
                           key={modKey}
-                          className="rounded-lg border border-light-outline-variant bg-white dark:bg-dark-surface overflow-hidden"
+                          className={`rounded-xl border transition-all overflow-hidden ${
+                            isExpanded
+                              ? 'border-light-primary/50 shadow-sm bg-white dark:bg-dark-surface'
+                              : 'border-light-outline-variant bg-white dark:bg-dark-surface hover:border-light-outline'
+                          }`}
                         >
-                          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-light-surface-container-low/60">
+                          {/* Collapsible Header */}
+                          <div
+                            className={`flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 transition-colors ${
+                              isExpanded
+                                ? 'bg-light-primary-container/15 border-b border-light-outline-variant/80'
+                                : 'bg-light-surface-container-low/50 hover:bg-light-surface-container-low'
+                            }`}
+                          >
                             <button
                               type="button"
                               onClick={() => handleToggleModuleExpand(modKey)}
-                              className="flex items-center gap-2 text-left flex-1 min-w-0"
+                              className="flex items-center gap-2.5 text-left flex-1 min-w-0"
                             >
-                              <span className="material-symbols-outlined text-[18px] text-light-on-surface-variant">
-                                {isExpanded ? 'expand_more' : 'chevron_right'}
+                              <span
+                                className={`w-7 h-7 rounded-full border flex items-center justify-center shrink-0 transition-transform ${
+                                  isExpanded
+                                    ? 'bg-light-primary text-white border-light-primary rotate-0'
+                                    : 'bg-white text-light-on-surface-variant border-light-outline-variant'
+                                }`}
+                              >
+                                <span className="material-symbols-outlined text-[18px]">
+                                  {isExpanded ? 'expand_more' : 'chevron_right'}
+                                </span>
                               </span>
-                              <div className="min-w-0">
-                                <div className="text-xs font-bold truncate">
-                                  {mod.code ? `[${mod.code}] ` : ''}
-                                  {mod.title}
+                              <div className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  {mod.code && (
+                                    <span className="px-1.5 py-0.5 rounded bg-light-primary/10 text-light-primary font-mono text-[10px] font-bold">
+                                      {mod.code}
+                                    </span>
+                                  )}
+                                  <span className="text-xs font-bold text-light-on-surface truncate">
+                                    {mod.title}
+                                  </span>
                                 </div>
-                                <div className="text-[10px] text-light-on-surface-variant">
-                                  Active Duration: {mod.active_days ?? mod.duration_days ?? 0} / {mod.duration_days || 0} Days
-                                  {mod.total_lessons_count > 0
-                                    ? ` • ${mod.selected_lessons_count || 0} / ${mod.total_lessons_count} Lessons Selected`
-                                    : ''}
+                                <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[10px]">
+                                  <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold">
+                                    {mod.active_days ?? mod.duration_days ?? 0} / {mod.duration_days || 0} Days
+                                  </span>
+                                  {typeCounts.lesson > 0 && (
+                                    <span className="px-1.5 py-0.5 rounded bg-sky-50 text-sky-800 border border-sky-200 font-medium">
+                                      {typeCounts.lesson} Lessons
+                                    </span>
+                                  )}
+                                  {typeCounts.lab > 0 && (
+                                    <span className="px-1.5 py-0.5 rounded bg-violet-50 text-violet-800 border border-violet-200 font-medium">
+                                      {typeCounts.lab} Labs/Tasks
+                                    </span>
+                                  )}
+                                  {typeCounts.quiz > 0 && (
+                                    <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 font-medium">
+                                      {typeCounts.quiz} Quizzes
+                                    </span>
+                                  )}
+                                  {typeCounts.test > 0 && (
+                                    <span className="px-1.5 py-0.5 rounded bg-rose-50 text-rose-800 border border-rose-200 font-medium">
+                                      {typeCounts.test} Tests
+                                    </span>
+                                  )}
                                 </div>
                               </div>
                             </button>
-                            <div className="flex items-center gap-1.5">
+
+                            <div className="flex items-center gap-1.5 shrink-0">
                               {daysArr.length > 0 && (
                                 <>
                                   <button
                                     type="button"
                                     onClick={() => handleToggleAllModuleLessons(modKey, true)}
-                                    className="px-2 py-0.5 text-[10px] font-semibold rounded border border-light-outline-variant hover:bg-light-surface-container-high"
+                                    className="px-2.5 py-1 text-[10px] font-semibold rounded-md border border-light-outline-variant bg-white hover:bg-light-surface-container-high transition-colors"
                                   >
                                     Select All
                                   </button>
                                   <button
                                     type="button"
                                     onClick={() => handleToggleAllModuleLessons(modKey, false)}
-                                    className="px-2 py-0.5 text-[10px] font-semibold rounded border border-light-outline-variant hover:bg-light-surface-container-high"
+                                    className="px-2.5 py-1 text-[10px] font-semibold rounded-md border border-light-outline-variant bg-white hover:bg-light-surface-container-high transition-colors"
                                   >
                                     Clear
                                   </button>
@@ -1915,69 +2041,100 @@ export function StudentAdmissionWizard({ currentUser, initialMode = 'list', pres
                               <button
                                 type="button"
                                 onClick={() => handleToggleCustomModule(mod)}
-                                className="px-2 py-0.5 text-[10px] font-semibold rounded text-red-600 border border-red-200 hover:bg-red-50"
+                                className="inline-flex items-center gap-0.5 px-2.5 py-1 text-[10px] font-semibold rounded-md text-red-600 bg-white border border-red-200 hover:bg-red-50 transition-colors"
                               >
+                                <span className="material-symbols-outlined text-[13px]">delete</span>
                                 Remove
                               </button>
                             </div>
                           </div>
 
+                          {/* Collapsible Body */}
                           {isExpanded && (
-                            <div className="p-3 border-t border-light-outline-variant flex flex-col gap-2.5 max-h-72 overflow-y-auto">
+                            <div className="p-3.5 flex flex-col gap-3 max-h-96 overflow-y-auto bg-light-surface-container-low/20">
                               {daysArr.length === 0 ? (
-                                <div className="text-xs text-light-on-surface-variant italic">
+                                <div className="text-xs text-light-on-surface-variant italic py-2 text-center">
                                   No day-wise lessons defined for this module ({mod.duration_days || 0} Days).
                                 </div>
                               ) : (
                                 daysArr.map((dayObj, dayIdx) => {
                                   const lessons = Array.isArray(dayObj.lessons) ? dayObj.lessons : []
-                                  const allDaySelected =
-                                    lessons.length > 0 && lessons.every((l) => l.selected !== false)
+                                  const selectedInDay = lessons.filter((l) => l.selected !== false).length
+                                  const allDaySelected = lessons.length > 0 && selectedInDay === lessons.length
                                   return (
                                     <div
                                       key={dayIdx}
-                                      className="rounded border border-light-outline-variant/70 p-2 bg-light-surface-container-low/20"
+                                      className="rounded-lg border border-light-outline-variant/80 bg-white dark:bg-dark-surface overflow-hidden shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
                                     >
-                                      <label className="flex items-center gap-2 text-xs font-semibold cursor-pointer mb-1.5">
-                                        <input
-                                          type="checkbox"
-                                          checked={allDaySelected}
-                                          onChange={(e) =>
-                                            handleToggleCustomDay(modKey, dayIdx, e.target.checked)
-                                          }
-                                        />
-                                        <span>
-                                          Day {dayObj.day ?? dayIdx + 1}
-                                          {dayObj.day_title ? `: ${dayObj.day_title}` : ''}
+                                      <div className="flex items-center justify-between gap-2 px-3 py-2 bg-light-surface-container-low/60 border-b border-light-outline-variant/60">
+                                        <label className="flex items-center gap-2 text-xs font-bold cursor-pointer text-light-on-surface">
+                                          <input
+                                            type="checkbox"
+                                            className="rounded"
+                                            checked={allDaySelected}
+                                            onChange={(e) =>
+                                              handleToggleCustomDay(modKey, dayIdx, e.target.checked)
+                                            }
+                                          />
+                                          <span className="px-1.5 py-0.5 rounded bg-light-surface-container-high text-[10px] font-mono">
+                                            Day {dayObj.day ?? dayIdx + 1}
+                                          </span>
+                                          <span>{dayObj.day_title || 'Daily Curriculum'}</span>
+                                        </label>
+                                        <span className="text-[10px] font-semibold text-light-on-surface-variant">
+                                          {selectedInDay} / {lessons.length} selected
                                         </span>
-                                      </label>
-                                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pl-5">
-                                        {lessons.map((lesson, lessonIdx) => (
-                                          <label
-                                            key={lessonIdx}
-                                            className="flex items-start gap-1.5 text-[11px] cursor-pointer text-light-on-surface-variant hover:text-light-on-surface"
-                                          >
-                                            <input
-                                              type="checkbox"
-                                              className="mt-0.5"
-                                              checked={lesson.selected !== false}
-                                              onChange={() =>
-                                                handleToggleCustomLesson(modKey, dayIdx, lessonIdx)
-                                              }
-                                            />
-                                            <span>
-                                              <span className="font-medium text-light-on-surface">
-                                                {lesson.title || `Lesson ${lessonIdx + 1}`}
-                                              </span>
-                                              {(lesson.type || lesson.duration) && (
-                                                <span className="text-[10px] text-light-on-surface-variant">
-                                                  {' '}
-                                                  ({[lesson.type, lesson.duration].filter(Boolean).join(' • ')})
-                                                </span>
-                                              )}
-                                            </span>
-                                          </label>
-                                        ))}
+                                      </div>
+
+                                      <div className="p-2.5 grid grid-cols-1 md:grid-cols-2 gap-2">
+                                        {lessons.map((lesson, lessonIdx) => {
+                                          const isChecked = lesson.selected !== false
+                                          const meta = getLessonVisualMeta(lesson)
+                                          return (
+                                            <label
+                                              key={lessonIdx}
+                                              className={`rounded-lg border px-2.5 py-2 transition-all flex items-start gap-2.5 cursor-pointer ${
+                                                isChecked
+                                                  ? meta.cardCls
+                                                  : 'border-light-outline-variant/60 bg-light-surface-container-low/40 opacity-55 hover:opacity-80'
+                                              }`}
+                                            >
+                                              <input
+                                                type="checkbox"
+                                                className="mt-1 shrink-0"
+                                                checked={isChecked}
+                                                onChange={() =>
+                                                  handleToggleCustomLesson(modKey, dayIdx, lessonIdx)
+                                                }
+                                              />
+                                              <div className="min-w-0 flex-1">
+                                                <div className="flex items-center justify-between gap-1.5 mb-0.5">
+                                                  <span
+                                                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wide border ${meta.badgeCls}`}
+                                                  >
+                                                    <span className={`material-symbols-outlined text-[11px] ${meta.iconCls}`}>
+                                                      {meta.icon}
+                                                    </span>
+                                                    {meta.label}
+                                                  </span>
+                                                  {lesson.duration && (
+                                                    <span className="text-[10px] font-medium text-light-on-surface-variant shrink-0">
+                                                      {lesson.duration}
+                                                    </span>
+                                                  )}
+                                                </div>
+                                                <div className="text-xs font-semibold text-light-on-surface leading-snug">
+                                                  {lesson.title || `Lesson ${lessonIdx + 1}`}
+                                                </div>
+                                                {lesson.format && (
+                                                  <div className="text-[10px] text-light-on-surface-variant mt-0.5">
+                                                    {lesson.format}
+                                                  </div>
+                                                )}
+                                              </div>
+                                            </label>
+                                          )
+                                        })}
                                       </div>
                                     </div>
                                   )
