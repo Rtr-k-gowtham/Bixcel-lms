@@ -159,8 +159,8 @@ export function StudentManagement() {
     setAddForm({
       ...INITIAL_ADD_FORM,
       studentId: nextId,
-      track: 'General',
-      batch: 'BIX-2026',
+      track: '',
+      batch: '',
       instructionalDays: 0,
     })
     setShowAddModal(true)
@@ -195,10 +195,10 @@ export function StudentManagement() {
       password: autoPass,
       raw_password: autoPass,
       avatar: addForm.avatar || null,
-      track: addForm.track || 'General',
-      batch: addForm.batch || 'BIX-2026',
+      track: addForm.track || '',
+      batch: addForm.batch || '',
       status: addForm.status || 'Active',
-      course_mode: 'standard',
+      course_mode: addForm.track ? 'standard' : 'unassigned',
       instructional_days: 0,
       guardian_name: addForm.guardianName.trim() || 'Self / Guardian',
       guardian_phone: addForm.guardianPhone.trim() || addForm.phone.trim(),
@@ -595,16 +595,24 @@ export function StudentManagement() {
                         {/* Course / Academic Track */}
                         <td className="py-2.5 px-3 whitespace-nowrap align-middle">
                           <div className="flex items-center gap-1.5">
-                            <span className="px-2 py-0.5 rounded bg-light-surface-container-low dark:bg-dark-surface-container text-[11px] font-medium text-light-on-surface-variant">
-                              {s.track || 'General'}
-                            </span>
-                            {s.course_mode === 'custom' ? (
-                              <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-light-secondary-container text-light-on-secondary-container">
-                                Custom
-                              </span>
+                            {s.track ? (
+                              <>
+                                <span className="px-2 py-0.5 rounded bg-light-surface-container-low dark:bg-dark-surface-container text-[11px] font-medium text-light-on-surface-variant">
+                                  {s.track}
+                                </span>
+                                {s.course_mode === 'custom' ? (
+                                  <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-light-secondary-container text-light-on-secondary-container">
+                                    Custom
+                                  </span>
+                                ) : (
+                                  <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-light-primary-tint dark:bg-dark-primary-tint text-light-on-primary-tint">
+                                    Course
+                                  </span>
+                                )}
+                              </>
                             ) : (
-                              <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-light-primary-tint dark:bg-dark-primary-tint text-light-on-primary-tint">
-                                Course
+                              <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[11px] font-medium text-slate-500">
+                                Not Enrolled
                               </span>
                             )}
                           </div>
@@ -613,14 +621,14 @@ export function StudentManagement() {
                         {/* Batch */}
                         <td className="py-2.5 px-3 whitespace-nowrap align-middle">
                           <span className="font-mono text-xs font-medium text-light-on-surface dark:text-dark-on-surface">
-                            {s.batch}
+                            {s.batch || '—'}
                           </span>
                         </td>
 
                         {/* Duration (Instructional Days) */}
                         <td className="py-2.5 px-3 whitespace-nowrap align-middle">
                           <span className="font-mono text-xs font-bold text-light-on-surface dark:text-dark-on-surface tabular-nums">
-                            {s.instructional_days || 0} Days
+                            {s.instructional_days ? `${s.instructional_days} Days` : '—'}
                           </span>
                         </td>
 

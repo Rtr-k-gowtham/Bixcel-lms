@@ -151,12 +151,9 @@ class StudentController extends BaseApiController
             if ($totalDays === 0 && $enr) {
                 $totalDays = (int) $enr['total_days'];
             }
-            if ($totalDays === 0) {
-                $totalDays = 36;
-            }
 
-            $trackName = $enr['track'] ?? 'Full-Stack Web Development';
-            $batchCode = $enr['batch_id'] ?? 'BIX-2026-A';
+            $trackName = $enr['track'] ?? '';
+            $batchCode = $enr['batch_id'] ?? '';
             $plan = $enr['plan'] ?? 'Standard';
 
             $formatted[] = [
@@ -185,13 +182,11 @@ class StudentController extends BaseApiController
                 'fee_status' => 'Paid',
                 'attendance_pct' => 96,
                 'status' => $s['status'] ?? 'Active',
-                'course_mode' => !empty($mods) ? 'custom' : 'standard',
+                'course_mode' => !empty($mods) ? 'custom' : ($enr ? 'standard' : 'unassigned'),
                 'track' => $trackName,
                 'batch' => $batchCode,
                 'instructional_days' => $totalDays,
-                'module_chunks' => !empty($mods) ? $mods : [
-                    ['title' => 'Core Curriculum Track Modules', 'days' => $totalDays],
-                ],
+                'module_chunks' => $mods,
                 'last_login_at' => '2026-11-26 10:15:00',
                 'created_at' => $s['created_at'] ?? date('Y-m-d H:i:s'),
                 'updated_at' => $s['updated_at'] ?? date('Y-m-d H:i:s'),
@@ -412,55 +407,55 @@ class StudentController extends BaseApiController
             log_message('error', 'Error syncing user record: ' . $e->getMessage());
         }
 
-        // 2. Insert into student_enrollments table
-        $track = $input['track'] ?? 'Full-Stack Web Development';
-        $batch = $input['batch'] ?? 'FSW-2026-A';
-        $plan = $input['fee_plan'] ?? 'Standard';
-        $instructionalDays = (int) ($input['instructional_days'] ?? 36);
+        // 2. Only insert into student_enrollments & student_enrolled_modules if a real course/track is explicitly provided
+        $rawTrack = trim((string) ($input['track'] ?? ''));
+        $isRealTrack = $rawTrack !== '' && !in_array(strtolower($rawTrack), ['general', 'none', 'unassigned', 'not enrolled'], true);
 
-        $enrollmentModel = new StudentEnrollmentModel();
-        $enrollmentData = [
-            'student_id' => $studentId,
-            'student_code' => $studentCode,
-            'track' => $track,
-            'category' => 'Engineering',
-            'batch_id' => $batch,
-            'start_date' => date('Y-m-d'),
-            'end_date' => date('Y-m-d', strtotime('+4 months')),
-            'total_days' => $instructionalDays,
-            'total_modules' => is_array($input['module_chunks'] ?? null) ? count($input['module_chunks']) : 4,
-            'status' => 'Active',
-            'tuition_fee' => 4500.00,
-            'plan' => $plan,
-            'payment_method' => $input['payment_method'] ?? 'Bank Transfer',
-            'created_at' => $now,
-            'updated_at' => $now,
-        ];
-        $enrollmentModel->insert($enrollmentData);
+        if ($isRealTrack) {
+            $batch = !empty($input['batch']) ? trim((string) $input['batch']) : '';
+            $plan = $input['fee_plan'] ?? 'Standard';
+            $instructionalDays = (int) ($input['instructional_days'] ?? 0);
 
-        // 3. Insert into student_enrolled_modules table
-        $moduleModel = new StudentModuleModel();
-        $modules = $input['module_chunks'] ?? [
-            ['title' => 'Core Track Foundations', 'days' => 12],
-            ['title' => 'Advanced Applied Practicum', 'days' => 14],
-        ];
-
-        foreach ($modules as $idx => $m) {
-            $moduleModel->insert([
+            $enrollmentModel = new StudentEnrollmentModel();
+            $enrollmentData = [
                 'student_id' => $studentId,
                 'student_code' => $studentCode,
-                'module_code' => 'MOD-TRK-' . str_pad((string) ($idx + 1), 2, '0', STR_PAD_LEFT),
-                'title' => $m['title'] ?? 'Module Title',
-                'days' => (int) ($m['days'] ?? 10),
-                'is_core' => 1,
-                'status' => 'Scheduled',
-                'grade' => '—',
-                'score' => 0,
-                'completion_pct' => 0,
-                'instructor' => 'Faculty Lead',
+                'track' => $rawTrack,
+                'category' => $input['category'] ?? 'General',
+                'batch_id' => $batch,
+                'start_date' => date('Y-m-d'),
+                'end_date' => date('Y-m-d', strtotime('+4 months')),
+                'total_days' => $instructionalDays,
+                'total_modules' => is_array($input['module_chunks'] ?? null) ? count($input['module_chunks']) : 0,
+                'status' => 'Active',
+                'tuition_fee' => (float) ($input['tuition_fee'] ?? 0),
+                'plan' => $plan,
+                'payment_method' => $input['payment_method'] ?? 'Bank Transfer',
                 'created_at' => $now,
                 'updated_at' => $now,
-            ]);
+            ];
+            $enrollmentModel->insert($enrollmentData);
+
+            if (!empty($input['module_chunks']) && is_array($input['module_chunks'])) {
+                $moduleModel = new StudentModuleModel();
+                foreach ($input['module_chunks'] as $idx => $m) {
+                    $moduleModel->insert([
+                        'student_id' => $studentId,
+                        'student_code' => $studentCode,
+                        'module_code' => 'MOD-TRK-' . str_pad((string) ($idx + 1), 2, '0', STR_PAD_LEFT),
+                        'title' => $m['title'] ?? 'Module Title',
+                        'days' => (int) ($m['days'] ?? 10),
+                        'is_core' => 1,
+                        'status' => 'Scheduled',
+                        'grade' => '—',
+                        'score' => 0,
+                        'completion_pct' => 0,
+                        'instructor' => 'Faculty Lead',
+                        'created_at' => $now,
+                        'updated_at' => $now,
+                    ]);
+                }
+            }
         }
 
         // 4. Initialize Fee Invoice
