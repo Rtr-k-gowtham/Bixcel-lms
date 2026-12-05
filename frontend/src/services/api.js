@@ -255,6 +255,36 @@ export const apiService = {
     return response.data
   },
 
+  // Student Admissions Wizard API
+  getAdmissions: async (params = {}) => {
+    const response = await apiClient.get('/admissions', { params })
+    return response.data
+  },
+  getAdmission: async (id) => {
+    const response = await apiClient.get(`/admissions/${id}`)
+    return response.data
+  },
+  getNextAdmissionNumber: async () => {
+    const response = await apiClient.get('/admissions/next-number')
+    return response.data
+  },
+  checkAdmissionDuplicate: async (params = {}) => {
+    const response = await apiClient.get('/admissions/check-duplicate', { params })
+    return response.data
+  },
+  saveAdmissionDraft: async (payload) => {
+    const response = await apiClient.post('/admissions/draft', payload)
+    return response.data
+  },
+  submitAdmission: async (payload) => {
+    const response = await apiClient.post('/admissions/submit', payload)
+    return response.data
+  },
+  deleteAdmission: async (id) => {
+    const response = await apiClient.delete(`/admissions/${id}`)
+    return response.data
+  },
+
   // Course Onboarding & Enrollment API
   getEnrollments: async (params = {}) => {
     const response = await apiClient.get('/enrollments', { params })

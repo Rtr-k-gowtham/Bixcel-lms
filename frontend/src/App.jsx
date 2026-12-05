@@ -30,12 +30,13 @@ import AssignmentManagement from './components/assignments/AssignmentManagement'
 import ExamManagement from './components/exams/ExamManagement'
 import MilestoneManagement from './components/milestones/MilestoneManagement'
 import DepartmentMaster from './components/departments/DepartmentMaster'
+import { StudentAdmissionWizard } from './components/admissions/StudentAdmissionWizard'
 import LoginScreen from './components/auth/LoginScreen'
 import { apiService } from './services/api'
 
 const VALID_TABS = new Set([
   'dashboard', 'courses', 'departments', 'modules', 'builder', 'curriculum',
-  'students', 'onboarding', 'tutors', 'batches', 'timetable', 'attendance',
+  'students', 'admissions', 'onboarding', 'tutors', 'batches', 'timetable', 'attendance',
   'assignments', 'exams', 'milestones', 'calendar', 'progress', 'feedback',
   'fees', 'balance', 'analytics', 'users', 'roles', 'permissions',
   'notifications', 'audit', 'profile', 'settings'
@@ -91,13 +92,13 @@ function Dashboard({ currentUser, onLogout }) {
 
   const STUDENT_FORBIDDEN_TABS = new Set([
     'users', 'roles', 'permissions', 'audit', 'settings',
-    'tutors', 'students', 'onboarding', 'batches', 'builder', 'attendance', 'analytics',
+    'tutors', 'students', 'admissions', 'onboarding', 'batches', 'builder', 'attendance', 'analytics',
     'modules', 'courses', 'fees', 'balance'
   ])
 
   const TUTOR_FORBIDDEN_TABS = new Set([
     'users', 'roles', 'permissions', 'audit', 'settings',
-    'fees', 'balance', 'analytics', 'tutors', 'onboarding'
+    'fees', 'balance', 'analytics', 'tutors', 'admissions', 'onboarding'
   ])
 
   const isAccessForbidden = (isStudent && STUDENT_FORBIDDEN_TABS.has(currentTab)) || (isTutor && TUTOR_FORBIDDEN_TABS.has(currentTab))
@@ -274,6 +275,8 @@ function Dashboard({ currentUser, onLogout }) {
                     ? 'Course Onboarding'
                     : currentTab === 'tutors'
                       ? 'Tutor Management & Allocation'
+                      : currentTab === 'admissions'
+                        ? 'Student Admission Wizard'
                       : currentTab === 'batches'
                         ? 'Batch Management'
                         : currentTab === 'timetable'
@@ -388,7 +391,9 @@ function Dashboard({ currentUser, onLogout }) {
           ) : currentTab === 'batches' ? (
             <BatchManagement />
           ) : currentTab === 'students' ? (
-            <StudentManagement initialTab="directory" />
+            <StudentManagement initialTab="directory" onOpenAdmissionWizard={() => handleTabChange('admissions')} />
+          ) : currentTab === 'admissions' ? (
+            <StudentAdmissionWizard currentUser={currentUser} />
           ) : currentTab === 'onboarding' ? (
             <CourseOnboarding
               onNavigateToStudents={() => handleTabChange('students')}

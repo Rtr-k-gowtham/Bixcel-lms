@@ -94,7 +94,7 @@ const handleAvatarUpload = (e, callback) => {
   reader.readAsDataURL(file)
 }
 
-export function StudentManagement() {
+export function StudentManagement({ onOpenAdmissionWizard }) {
   const [students, setStudents] = useState([])
   const [tracks, setTracks] = useState(TRACK_CATALOG)
   const [coursesList, setCoursesList] = useState([])
@@ -363,6 +363,16 @@ export function StudentManagement() {
 
         {/* Action Button */}
         <div className="flex items-center gap-1.5 shrink-0">
+          {onOpenAdmissionWizard && (
+            <button
+              type="button"
+              onClick={onOpenAdmissionWizard}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-light-primary text-light-primary hover:bg-light-primary-tint font-label text-xs font-semibold shadow-xs transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[15px]">how_to_reg</span>
+              <span>Admission Wizard</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={openAddModal}

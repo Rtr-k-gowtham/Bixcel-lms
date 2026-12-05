@@ -42,6 +42,11 @@ $defineApiRoutes = static function ($routes) {
     $routes->get('students/tracks', 'Api\StudentController::tracks');
     $routes->post('students/credentials', 'Api\StudentController::credentials');
     $routes->resource('students', ['controller' => 'Api\StudentController']);
+    $routes->get('admissions/next-number', 'Api\AdmissionController::nextNumber');
+    $routes->get('admissions/check-duplicate', 'Api\AdmissionController::checkDuplicate');
+    $routes->post('admissions/draft', 'Api\AdmissionController::saveDraft');
+    $routes->post('admissions/submit', 'Api\AdmissionController::submit');
+    $routes->resource('admissions', ['controller' => 'Api\AdmissionController']);
     $routes->resource('enrollments', ['controller' => 'Api\EnrollmentController']);
     $routes->resource('users', ['controller' => 'Api\UserController']);
     $routes->resource('roles', ['controller' => 'Api\RoleController']);

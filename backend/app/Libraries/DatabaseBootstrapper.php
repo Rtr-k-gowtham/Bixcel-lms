@@ -59,6 +59,159 @@ class DatabaseBootstrapper
                     $forge->addColumn('students', ['avatar' => ['type' => 'TEXT', 'null' => true]]);
                 }
             }
+
+            if ($db->tableExists('users')) {
+                $forge = \Config\Database::forge();
+                if (!$db->fieldExists('username', 'users')) {
+                    $forge->addColumn('users', ['username' => ['type' => 'VARCHAR', 'constraint' => 100, 'null' => true]]);
+                }
+                if (!$db->fieldExists('password', 'users')) {
+                    $forge->addColumn('users', ['password' => ['type' => 'VARCHAR', 'constraint' => 255, 'null' => true]]);
+                }
+            }
+
+            if ($db->tableExists('student_enrollments')) {
+                $forge = \Config\Database::forge();
+                if (!$db->fieldExists('paid_amount', 'student_enrollments')) {
+                    $forge->addColumn('student_enrollments', ['paid_amount' => ['type' => 'DECIMAL', 'constraint' => '10,2', 'default' => 0]]);
+                }
+                if (!$db->fieldExists('balance_amount', 'student_enrollments')) {
+                    $forge->addColumn('student_enrollments', ['balance_amount' => ['type' => 'DECIMAL', 'constraint' => '10,2', 'default' => 0]]);
+                }
+                if (!$db->fieldExists('due_date', 'student_enrollments')) {
+                    $forge->addColumn('student_enrollments', ['due_date' => ['type' => 'DATE', 'null' => true]]);
+                }
+                if (!$db->fieldExists('fee_schedule', 'student_enrollments')) {
+                    $forge->addColumn('student_enrollments', ['fee_schedule' => ['type' => 'LONGTEXT', 'null' => true]]);
+                }
+            }
+
+            // Student Admissions Wizard tables
+            if (!$db->tableExists('student_admissions')) {
+                $forge = \Config\Database::forge();
+                $forge->addField([
+                    'id'                       => ['type' => 'INT', 'constraint' => 11, 'unsigned' => false, 'auto_increment' => true],
+                    'admission_no'             => ['type' => 'VARCHAR', 'constraint' => 50, 'unique' => true],
+                    'admission_date'           => ['type' => 'DATE', 'null' => true],
+                    'student_id'               => ['type' => 'INT', 'constraint' => 11, 'null' => true],
+                    'student_code'             => ['type' => 'VARCHAR', 'constraint' => 50, 'null' => true],
+                    'status'                   => ['type' => 'VARCHAR', 'constraint' => 30, 'default' => 'Draft'],
+                    // Step 1
+                    'photo'                    => ['type' => 'LONGTEXT', 'null' => true],
+                    'full_name'                => ['type' => 'VARCHAR', 'constraint' => 150, 'null' => true],
+                    'dob'                      => ['type' => 'DATE', 'null' => true],
+                    'gender'                   => ['type' => 'VARCHAR', 'constraint' => 30, 'null' => true],
+                    'guardian_name'            => ['type' => 'VARCHAR', 'constraint' => 150, 'null' => true],
+                    'contact_number'           => ['type' => 'VARCHAR', 'constraint' => 30, 'null' => true],
+                    'alternate_number'         => ['type' => 'VARCHAR', 'constraint' => 30, 'null' => true],
+                    'email'                    => ['type' => 'VARCHAR', 'constraint' => 150, 'null' => true],
+                    'aadhaar_number'           => ['type' => 'VARCHAR', 'constraint' => 30, 'null' => true],
+                    'permanent_address'        => ['type' => 'TEXT', 'null' => true],
+                    'blood_group'              => ['type' => 'VARCHAR', 'constraint' => 15, 'null' => true],
+                    'state'                    => ['type' => 'VARCHAR', 'constraint' => 100, 'null' => true],
+                    'pincode'                  => ['type' => 'VARCHAR', 'constraint' => 15, 'null' => true],
+                    // Step 2
+                    'professional_status'      => ['type' => 'TEXT', 'null' => true],
+                    // Step 3
+                    'course_id'                => ['type' => 'INT', 'constraint' => 11, 'null' => true],
+                    'course_name'              => ['type' => 'VARCHAR', 'constraint' => 255, 'null' => true],
+                    'preferred_batch_time'     => ['type' => 'VARCHAR', 'constraint' => 50, 'null' => true],
+                    'learning_mode'            => ['type' => 'VARCHAR', 'constraint' => 50, 'null' => true],
+                    'expected_start_date'      => ['type' => 'DATE', 'null' => true],
+                    'prior_knowledge'          => ['type' => 'VARCHAR', 'constraint' => 50, 'null' => true],
+                    'course_purpose'           => ['type' => 'VARCHAR', 'constraint' => 150, 'null' => true],
+                    'passion'                  => ['type' => 'TEXT', 'null' => true],
+                    'desire'                   => ['type' => 'TEXT', 'null' => true],
+                    // Step 4
+                    'has_previous_cert'        => ['type' => 'VARCHAR', 'constraint' => 10, 'default' => 'No'],
+                    'hear_about_us'            => ['type' => 'VARCHAR', 'constraint' => 150, 'null' => true],
+                    'other_reference_desc'     => ['type' => 'TEXT', 'null' => true],
+                    'referred_by'              => ['type' => 'VARCHAR', 'constraint' => 150, 'null' => true],
+                    'walkin_done_by'           => ['type' => 'VARCHAR', 'constraint' => 150, 'null' => true],
+                    'admission_taken_by'       => ['type' => 'VARCHAR', 'constraint' => 150, 'null' => true],
+                    'demo_class_done_by'       => ['type' => 'VARCHAR', 'constraint' => 150, 'null' => true],
+                    // Step 5
+                    'course_start_date'        => ['type' => 'DATE', 'null' => true],
+                    'course_end_date'          => ['type' => 'DATE', 'null' => true],
+                    'course_duration'          => ['type' => 'VARCHAR', 'constraint' => 100, 'null' => true],
+                    'daily_duration'           => ['type' => 'VARCHAR', 'constraint' => 100, 'null' => true],
+                    'batch_timing'             => ['type' => 'VARCHAR', 'constraint' => 100, 'null' => true],
+                    'batch_id'                 => ['type' => 'INT', 'constraint' => 11, 'null' => true],
+                    'batch_code'               => ['type' => 'VARCHAR', 'constraint' => 50, 'null' => true],
+                    // Step 6
+                    'course_fee'               => ['type' => 'DECIMAL', 'constraint' => '10,2', 'default' => 0],
+                    'discount_type'            => ['type' => 'VARCHAR', 'constraint' => 20, 'default' => 'amount'],
+                    'discount_value'           => ['type' => 'DECIMAL', 'constraint' => '10,2', 'default' => 0],
+                    'final_course_fee'         => ['type' => 'DECIMAL', 'constraint' => '10,2', 'default' => 0],
+                    'paid_amount'              => ['type' => 'DECIMAL', 'constraint' => '10,2', 'default' => 0],
+                    'due_amount'               => ['type' => 'DECIMAL', 'constraint' => '10,2', 'default' => 0],
+                    'due_date'                 => ['type' => 'DATE', 'null' => true],
+                    'authorised_adjustment'    => ['type' => 'TINYINT', 'constraint' => 1, 'default' => 0],
+                    'payment_records'          => ['type' => 'LONGTEXT', 'null' => true],
+                    // Step 7
+                    'emergency_name'           => ['type' => 'VARCHAR', 'constraint' => 150, 'null' => true],
+                    'emergency_relationship'   => ['type' => 'VARCHAR', 'constraint' => 100, 'null' => true],
+                    'emergency_contact'        => ['type' => 'VARCHAR', 'constraint' => 30, 'null' => true],
+                    'terms_accepted'           => ['type' => 'TINYINT', 'constraint' => 1, 'default' => 0],
+                    'terms_accepted_at'        => ['type' => 'DATETIME', 'null' => true],
+                    'student_signature'        => ['type' => 'LONGTEXT', 'null' => true],
+                    'declaration_date'         => ['type' => 'DATE', 'null' => true],
+                    'counsellor_signature'     => ['type' => 'LONGTEXT', 'null' => true],
+                    'current_step'             => ['type' => 'INT', 'constraint' => 11, 'default' => 1],
+                    'created_by'               => ['type' => 'VARCHAR', 'constraint' => 150, 'null' => true],
+                    'updated_by'               => ['type' => 'VARCHAR', 'constraint' => 150, 'null' => true],
+                    'created_at'               => ['type' => 'DATETIME', 'null' => true],
+                    'updated_at'               => ['type' => 'DATETIME', 'null' => true],
+                ]);
+                $forge->addKey('id', true);
+                $forge->createTable('student_admissions', true);
+            }
+
+            if (!$db->tableExists('student_admission_educations')) {
+                $forge = \Config\Database::forge();
+                $forge->addField([
+                    'id'                   => ['type' => 'INT', 'constraint' => 11, 'unsigned' => false, 'auto_increment' => true],
+                    'admission_id'         => ['type' => 'INT', 'constraint' => 11],
+                    'qualification'        => ['type' => 'VARCHAR', 'constraint' => 100, 'null' => true],
+                    'custom_qualification' => ['type' => 'VARCHAR', 'constraint' => 150, 'null' => true],
+                    'institution_name'     => ['type' => 'VARCHAR', 'constraint' => 255, 'null' => true],
+                    'year_of_passing'      => ['type' => 'VARCHAR', 'constraint' => 20, 'null' => true],
+                    'percentage'           => ['type' => 'VARCHAR', 'constraint' => 20, 'null' => true],
+                ]);
+                $forge->addKey('id', true);
+                $forge->createTable('student_admission_educations', true);
+            }
+
+            if (!$db->tableExists('student_admission_certifications')) {
+                $forge = \Config\Database::forge();
+                $forge->addField([
+                    'id'             => ['type' => 'INT', 'constraint' => 11, 'unsigned' => false, 'auto_increment' => true],
+                    'admission_id'   => ['type' => 'INT', 'constraint' => 11],
+                    'course_name'    => ['type' => 'VARCHAR', 'constraint' => 255, 'null' => true],
+                    'institute_name' => ['type' => 'VARCHAR', 'constraint' => 255, 'null' => true],
+                    'duration'       => ['type' => 'VARCHAR', 'constraint' => 100, 'null' => true],
+                    'fees'           => ['type' => 'DECIMAL', 'constraint' => '10,2', 'default' => 0],
+                    'course_mode'    => ['type' => 'VARCHAR', 'constraint' => 30, 'null' => true],
+                ]);
+                $forge->addKey('id', true);
+                $forge->createTable('student_admission_certifications', true);
+            }
+
+            if (!$db->tableExists('student_admission_documents')) {
+                $forge = \Config\Database::forge();
+                $forge->addField([
+                    'id'                  => ['type' => 'INT', 'constraint' => 11, 'unsigned' => false, 'auto_increment' => true],
+                    'admission_id'        => ['type' => 'INT', 'constraint' => 11],
+                    'document_type'       => ['type' => 'VARCHAR', 'constraint' => 150, 'null' => true],
+                    'file_name'           => ['type' => 'VARCHAR', 'constraint' => 255, 'null' => true],
+                    'file_data'           => ['type' => 'LONGTEXT', 'null' => true],
+                    'upload_date'         => ['type' => 'DATE', 'null' => true],
+                    'verification_status' => ['type' => 'VARCHAR', 'constraint' => 50, 'default' => 'Pending'],
+                    'remarks'             => ['type' => 'TEXT', 'null' => true],
+                ]);
+                $forge->addKey('id', true);
+                $forge->createTable('student_admission_documents', true);
+            }
             self::$bootstrapped = true;
         } catch (\Throwable $e) {
             log_message('error', 'DatabaseBootstrapper error: ' . $e->getMessage());
