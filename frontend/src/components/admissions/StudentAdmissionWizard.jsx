@@ -39,8 +39,9 @@ const getLessonVisualMeta = (lesson) => {
       kind: 'test',
       label: 'Test',
       icon: 'fact_check',
+      dotCls: 'bg-rose-500',
       badgeCls: 'bg-rose-100 text-rose-800 border-rose-200',
-      cardCls: 'border-rose-200/90 border-l-4 border-l-rose-500 bg-rose-50/45 hover:bg-rose-50/80',
+      cardCls: 'border-rose-200/80 bg-rose-50/35 hover:bg-rose-50/70',
       iconCls: 'text-rose-600',
     }
   }
@@ -49,8 +50,9 @@ const getLessonVisualMeta = (lesson) => {
       kind: 'quiz',
       label: 'Quiz',
       icon: 'quiz',
+      dotCls: 'bg-amber-500',
       badgeCls: 'bg-amber-100 text-amber-800 border-amber-200',
-      cardCls: 'border-amber-200/90 border-l-4 border-l-amber-500 bg-amber-50/45 hover:bg-amber-50/80',
+      cardCls: 'border-amber-200/80 bg-amber-50/35 hover:bg-amber-50/70',
       iconCls: 'text-amber-600',
     }
   }
@@ -66,8 +68,9 @@ const getLessonVisualMeta = (lesson) => {
       kind: 'lab',
       label: isLab ? 'Lab' : 'Task',
       icon: isLab ? 'science' : 'assignment',
+      dotCls: 'bg-violet-500',
       badgeCls: 'bg-violet-100 text-violet-800 border-violet-200',
-      cardCls: 'border-violet-200/90 border-l-4 border-l-violet-500 bg-violet-50/45 hover:bg-violet-50/80',
+      cardCls: 'border-violet-200/80 bg-violet-50/35 hover:bg-violet-50/70',
       iconCls: 'text-violet-600',
     }
   }
@@ -75,8 +78,9 @@ const getLessonVisualMeta = (lesson) => {
     kind: 'lesson',
     label: 'Lesson',
     icon: 'menu_book',
+    dotCls: 'bg-sky-500',
     badgeCls: 'bg-sky-100 text-sky-800 border-sky-200',
-    cardCls: 'border-sky-200/90 border-l-4 border-l-sky-500 bg-sky-50/45 hover:bg-sky-50/80',
+    cardCls: 'border-sky-200/80 bg-sky-50/35 hover:bg-sky-50/70',
     iconCls: 'text-sky-600',
   }
 }
@@ -181,6 +185,7 @@ export function StudentAdmissionWizard({ currentUser, initialMode = 'list', pres
   const [courseSearch, setCourseSearch] = useState('')
   const [moduleSearch, setModuleSearch] = useState('')
   const [expandedModuleIds, setExpandedModuleIds] = useState({})
+  const [expandedLessonKeys, setExpandedLessonKeys] = useState({})
   const [studentRefSearch, setStudentRefSearch] = useState('')
   const [printableRecord, setPrintableRecord] = useState(null)
   const [showQuickAddModal, setShowQuickAddModal] = useState(false)
@@ -2086,53 +2091,82 @@ export function StudentAdmissionWizard({ currentUser, initialMode = 'list', pres
                                         </span>
                                       </div>
 
-                                      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                                      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
                                         {lessons.map((lesson, lessonIdx) => {
                                           const isChecked = lesson.selected !== false
                                           const meta = getLessonVisualMeta(lesson)
+                                          const lessonKey = `${modKey}-${dayIdx}-${lessonIdx}`
+                                          const isLessonOpen = !!expandedLessonKeys[lessonKey]
                                           return (
-                                            <label
+                                            <div
                                               key={lessonIdx}
-                                              className={`rounded-lg border px-2.5 py-2 transition-all flex items-start gap-2.5 cursor-pointer ${
+                                              className={`rounded-lg border transition-all ${
                                                 isChecked
                                                   ? meta.cardCls
                                                   : 'border-light-outline-variant/60 bg-light-surface-container-low/40 opacity-55 hover:opacity-80'
                                               }`}
                                             >
-                                              <input
-                                                type="checkbox"
-                                                className="mt-1 shrink-0"
-                                                checked={isChecked}
-                                                onChange={() =>
-                                                  handleToggleCustomLesson(modKey, dayIdx, lessonIdx)
-                                                }
-                                              />
-                                              <div className="min-w-0 flex-1">
-                                                <div className="flex items-center justify-between gap-1.5 mb-0.5">
-                                                  <span
-                                                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wide border ${meta.badgeCls}`}
-                                                  >
-                                                    <span className={`material-symbols-outlined text-[11px] ${meta.iconCls}`}>
-                                                      {meta.icon}
-                                                    </span>
-                                                    {meta.label}
+                                              <div className="flex items-center gap-2 px-2.5 py-2">
+                                                <input
+                                                  type="checkbox"
+                                                  className="shrink-0 cursor-pointer"
+                                                  checked={isChecked}
+                                                  onChange={() =>
+                                                    handleToggleCustomLesson(modKey, dayIdx, lessonIdx)
+                                                  }
+                                                />
+                                                <span className={`w-2 h-2 rounded-full shrink-0 ${meta.dotCls}`} />
+                                                <button
+                                                  type="button"
+                                                  onClick={() =>
+                                                    setExpandedLessonKeys((prev) => ({
+                                                      ...prev,
+                                                      [lessonKey]: !prev[lessonKey],
+                                                    }))
+                                                  }
+                                                  className="flex items-center justify-between gap-1.5 flex-1 min-w-0 text-left"
+                                                >
+                                                  <span className="text-xs font-medium text-light-on-surface truncate">
+                                                    {lesson.title || `Lesson ${lessonIdx + 1}`}
                                                   </span>
-                                                  {lesson.duration && (
-                                                    <span className="text-[10px] font-medium text-light-on-surface-variant shrink-0">
-                                                      {lesson.duration}
+                                                  <span className="material-symbols-outlined text-[16px] text-light-on-surface-variant shrink-0">
+                                                    {isLessonOpen ? 'expand_less' : 'expand_more'}
+                                                  </span>
+                                                </button>
+                                              </div>
+
+                                              {isLessonOpen && (
+                                                <div className="px-3 pb-2.5 pt-1.5 border-t border-light-outline-variant/40 text-[11px] flex flex-col gap-1.5">
+                                                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                                    <span
+                                                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wide border ${meta.badgeCls}`}
+                                                    >
+                                                      <span
+                                                        className={`material-symbols-outlined text-[11px] ${meta.iconCls}`}
+                                                      >
+                                                        {meta.icon}
+                                                      </span>
+                                                      {meta.label}
                                                     </span>
+                                                    <div className="flex items-center gap-2 text-[10px] text-light-on-surface-variant">
+                                                      {lesson.format && <span>{lesson.format}</span>}
+                                                      {lesson.duration && (
+                                                        <span className="font-semibold">{lesson.duration}</span>
+                                                      )}
+                                                    </div>
+                                                  </div>
+                                                  {lesson.description ? (
+                                                    <p className="text-[11px] text-light-on-surface-variant leading-relaxed">
+                                                      {lesson.description}
+                                                    </p>
+                                                  ) : (
+                                                    <p className="text-[10px] italic text-light-on-surface-variant">
+                                                      No additional description provided.
+                                                    </p>
                                                   )}
                                                 </div>
-                                                <div className="text-xs font-semibold text-light-on-surface leading-snug">
-                                                  {lesson.title || `Lesson ${lessonIdx + 1}`}
-                                                </div>
-                                                {lesson.format && (
-                                                  <div className="text-[10px] text-light-on-surface-variant mt-0.5">
-                                                    {lesson.format}
-                                                  </div>
-                                                )}
-                                              </div>
-                                            </label>
+                                              )}
+                                            </div>
                                           )
                                         })}
                                       </div>
