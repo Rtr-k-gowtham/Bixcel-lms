@@ -19,6 +19,14 @@ import {
 } from './admissionConstants'
 import { SignatureField } from './SignatureField'
 import { AdmissionPrintableA4 } from './AdmissionPrintableA4'
+import { QuickAddStudentModal } from './QuickAddStudentModal'
+import {
+  validatePhoneNumber,
+  validateEmailAddress,
+  validateAadhaarNumber,
+  validatePincodeValue,
+  validateDateOfBirth,
+} from './admissionValidation'
 
 const todayISO = () => new Date().toISOString().slice(0, 10)
 
@@ -119,6 +127,40 @@ export function StudentAdmissionWizard({ currentUser, initialMode = 'list' }) {
   const [courseSearch, setCourseSearch] = useState('')
   const [studentRefSearch, setStudentRefSearch] = useState('')
   const [printableRecord, setPrintableRecord] = useState(null)
+  const [showQuickAddModal, setShowQuickAddModal] = useState(false)
+
+  const handleSelectExistingStudent = (studentId) => {
+    if (!studentId) {
+      setForm((prev) => ({
+        ...prev,
+        existing_student_id: null,
+        student_code: '',
+      }))
+      setDuplicateMatches([])
+      return
+    }
+    const stu = existingStudents.find((s) => String(s.id) === String(studentId) || s.student_id === studentId)
+    if (!stu) return
+    setDuplicateMatches([])
+    setDuplicateConfirmed(true)
+    setErrors((prev) => ({ ...prev, full_name: '', contact_number: '', email: '', dob: '', permanent_address: '', guardian_name: '' }))
+    setForm((prev) => ({
+      ...prev,
+      existing_student_id: stu.id,
+      student_code: stu.student_id || '',
+      full_name: stu.full_name || prev.full_name,
+      contact_number: stu.phone || prev.contact_number,
+      alternate_number: stu.guardian_phone && stu.guardian_phone !== stu.phone ? stu.guardian_phone : prev.alternate_number,
+      email: stu.email || prev.email,
+      dob: stu.dob || prev.dob,
+      gender: stu.gender && stu.gender !== 'Not Specified' ? stu.gender : prev.gender,
+      blood_group: stu.blood_group || prev.blood_group,
+      guardian_name: stu.guardian_name || prev.guardian_name,
+      permanent_address: stu.address || prev.permanent_address,
+      photo: stu.avatar || prev.photo,
+    }))
+    showToast(`Selected student ${stu.full_name} (${stu.student_id}) from Student Master.`)
+  }
 
   const showToast = (msg) => {
     setToast(msg)
@@ -380,25 +422,67 @@ export function StudentAdmissionWizard({ currentUser, initialMode = 'list' }) {
       if (!form.admission_date) errs.admission_date = 'Admission Date is required.'
       if (!form.admission_no?.trim()) errs.admission_no = 'Admission Number is required.'
       if (!form.photo) errs.photo = 'Student Photo is required.'
-      if (!form.full_name?.trim()) errs.full_name = 'Full Name is required.'
-      if (!form.dob) errs.dob = 'Date of Birth is required.'
+      if (!form.full_name?.trim() || form.full_name.trim().length < 2) {
+        errs.full_name = 'Full Name is required (at least 2 characters).'
+      }
+      const dobErr = validateDateOfBirth(form.dob)
+      if (dobErr) errs.dob = dobErr
       if (!form.gender) errs.gender = 'Gender is required.'
       if (!form.guardian_name?.trim()) errs.guardian_name = "Father's / Spouse's / Guardian's Name is required."
-      const cleanPhone = (form.contact_number || '').replace(/\D/g, '')
-      if (!cleanPhone) {
-        errs.contact_number = 'Contact Number is required.'
-      } else if (cleanPhone.length < 10 || cleanPhone.length > 15) {
-        errs.contact_number = 'Enter a valid 10–15 digit phone number.'
+
+      const phoneErr = validatePhoneNumber(form.contact_number, { required: true, label: 'Contact Number' })
+      if (phoneErr) errs.contact_number = phoneErr
+
+      const altPhoneErr = validatePhoneNumber(form.alternate_number, { required: false, label: 'Alternate Number' })
+      if (altPhoneErr) errs.alternate_number = altPhoneErr
+
+      const emailErr = validateEmailAddress(form.email, { required: false, label: 'Email ID' })
+      if (emailErr) errs.email = emailErr
+
+      const aadhaarErr = validateAadhaarNumber(form.aadhaar_number)
+      if (aadhaarErr) errs.aadhaar_number = aadhaarErr
+
+      if (!form.permanent_address?.trim() || form.permanent_address.trim().length < 5) {
+        errs.permanent_address = 'Permanent Address is required (at least 5 characters).'
       }
-      if (form.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
-        errs.email = 'Enter a valid email address.'
+
+      const pinErr = validatePincodeValue(form.pincode)
+      if (pinErr) errs.pincode = pinErr
+
+      if (duplicateMatches.length > 0 && !duplicateConfirmed && !form.existing_student_id) {
+        errs.contact_number = 'Duplicate student contact detected. Confirm below or select the existing student from the dropdown.'
       }
-      if (!form.permanent_address?.trim()) errs.permanent_address = 'Permanent Address is required.'
-      if (duplicateMatches.length > 0 && !duplicateConfirmed) {
-        errs.contact_number = 'Duplicate student contact detected. Please confirm below to continue.'
-      }
+    } else if (step === 2) {
+      const currentYear = new Date().getFullYear() + 1
+      ;(form.educations || []).forEach((edu, idx) => {
+        const hasDetails = edu.institution_name?.trim() || edu.year_of_passing || edu.percentage
+        if (hasDetails) {
+          if (edu.qualification === 'Other' && !edu.custom_qualification?.trim()) {
+            errs[`edu_custom_${idx}`] = 'Specify custom qualification name.'
+          }
+          if (edu.year_of_passing && (Number(edu.year_of_passing) < 1950 || Number(edu.year_of_passing) > currentYear)) {
+            errs[`edu_year_${idx}`] = `Year must be between 1950 and ${currentYear}.`
+          }
+          if (edu.percentage !== '' && edu.percentage !== null && (Number(edu.percentage) < 0 || Number(edu.percentage) > 100)) {
+            errs[`edu_pct_${idx}`] = 'Percentage must be between 0 and 100.'
+          }
+        }
+      })
     } else if (step === 3) {
       if (!form.course_name?.trim()) errs.course_name = 'Please select a course from Course Master.'
+    } else if (step === 4) {
+      if (form.has_previous_cert === 'Yes') {
+        const validCerts = (form.certifications || []).filter((c) => c.course_name?.trim() && c.institute_name?.trim())
+        if (validCerts.length === 0) {
+          errs.certifications = 'Please enter at least one previous certification (Course Name & Institute Name).'
+        }
+      }
+      if (form.hear_about_us === 'Other Reference' && !form.other_reference_desc?.trim()) {
+        errs.other_reference_desc = 'Please describe the Other Reference source.'
+      }
+      if (form.hear_about_us === 'Student Reference' && !form.referred_by?.trim()) {
+        errs.referred_by = 'Please search and select the referring student.'
+      }
     } else if (step === 5) {
       if (!form.course_start_date) errs.course_start_date = 'Course Start Date is required.'
       if (
@@ -409,7 +493,19 @@ export function StudentAdmissionWizard({ currentUser, initialMode = 'list' }) {
         errs.course_end_date = 'Course End Date cannot precede Course Start Date.'
       }
     } else if (step === 6) {
-      if (Number(form.course_fee) < 0) errs.course_fee = 'Course Fee cannot be negative.'
+      const baseFee = Number(form.course_fee) || 0
+      const discVal = Number(form.discount_value) || 0
+      if (baseFee < 0) errs.course_fee = 'Course Fee cannot be negative.'
+      if (discVal < 0) errs.discount_value = 'Discount cannot be negative.'
+      if (form.discount_type === 'percent' && discVal > 100) {
+        errs.discount_value = 'Discount percentage cannot exceed 100%.'
+      }
+      if (form.discount_type === 'amount' && discVal > baseFee) {
+        errs.discount_value = 'Discount amount cannot exceed Course Fee.'
+      }
+      if (Number(form.paid_amount) < 0) {
+        errs.paid_amount = 'Paid Amount cannot be negative.'
+      }
       if (
         Number(form.paid_amount) > Number(form.final_course_fee) &&
         !form.authorised_adjustment &&
@@ -417,12 +513,13 @@ export function StudentAdmissionWizard({ currentUser, initialMode = 'list' }) {
       ) {
         errs.paid_amount = 'Paid Amount exceeds Final Course Fee. Check Authorised Adjustment to allow.'
       }
+      if (Number(form.due_amount) > 0 && !form.due_date) {
+        errs.due_date = 'Due Date is required when Due Amount is greater than ₹0.'
+      }
     } else if (step === 7) {
       if (!form.emergency_name?.trim()) errs.emergency_name = 'Emergency Contact Name is required.'
-      const ePhone = (form.emergency_contact || '').replace(/\D/g, '')
-      if (!ePhone || ePhone.length < 10) {
-        errs.emergency_contact = 'Valid Emergency Contact Number is required.'
-      }
+      const ePhoneErr = validatePhoneNumber(form.emergency_contact, { required: true, label: 'Emergency Contact Number' })
+      if (ePhoneErr) errs.emergency_contact = ePhoneErr
       if (!form.terms_accepted) {
         errs.terms_accepted = 'You must read and accept the 23 Terms & Conditions.'
       }
@@ -880,8 +977,48 @@ export function StudentAdmissionWizard({ currentUser, initialMode = 'list' }) {
             <div className="border-b border-light-outline-variant pb-2">
               <h2 className="font-title text-sm font-bold">Step 1 — Personal Information</h2>
               <p className="text-xs text-light-on-surface-variant">
-                Capture official admission metadata, student photograph, and primary identity details.
+                Select an existing student from the dropdown, Quick Add a new student, or fill in the details below.
               </p>
+            </div>
+
+            {/* Student Dropdown + Quick Add Student */}
+            <div className="p-3 rounded border border-light-primary/30 bg-light-primary-tint/30 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+              <div className="flex-1">
+                <label className="block text-xs font-bold text-light-on-surface mb-1">
+                  Select Existing Student (Optional Dropdown)
+                </label>
+                <select
+                  value={form.existing_student_id || ''}
+                  onChange={(e) => handleSelectExistingStudent(e.target.value)}
+                  className="w-full px-3 py-1.5 text-xs rounded border border-light-outline-variant bg-white dark:bg-dark-surface"
+                >
+                  <option value="">-- Enter New Student Manually or Select from Student Master --</option>
+                  {existingStudents.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.full_name} ({s.student_id}) • {s.phone}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                {form.existing_student_id && (
+                  <button
+                    type="button"
+                    onClick={() => handleSelectExistingStudent('')}
+                    className="px-2.5 py-1.5 rounded border border-light-outline-variant bg-white text-xs font-semibold hover:bg-light-surface-container-low cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowQuickAddModal(true)}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-light-primary text-light-on-primary hover:bg-light-primary-container text-xs font-semibold shadow-xs cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[15px]">person_add</span>
+                  <span>+ Quick Add Student</span>
+                </button>
+              </div>
             </div>
 
             {duplicateMatches.length > 0 && (
@@ -1039,6 +1176,7 @@ export function StudentAdmissionWizard({ currentUser, initialMode = 'list' }) {
                   onChange={(e) => setForm({ ...form, alternate_number: e.target.value })}
                   className="w-full px-3 py-1.5 text-xs rounded border border-light-outline-variant bg-white dark:bg-dark-surface"
                 />
+                {errors.alternate_number && <span className="text-[11px] text-red-600">{errors.alternate_number}</span>}
               </div>
 
               <div>
@@ -1063,6 +1201,7 @@ export function StudentAdmissionWizard({ currentUser, initialMode = 'list' }) {
                   onChange={(e) => setForm({ ...form, aadhaar_number: e.target.value })}
                   className="w-full px-3 py-1.5 text-xs rounded border border-light-outline-variant font-mono bg-white dark:bg-dark-surface"
                 />
+                {errors.aadhaar_number && <span className="text-[11px] text-red-600">{errors.aadhaar_number}</span>}
               </div>
             </div>
 
@@ -1118,6 +1257,7 @@ export function StudentAdmissionWizard({ currentUser, initialMode = 'list' }) {
                   onChange={(e) => setForm({ ...form, pincode: e.target.value })}
                   className="w-full px-3 py-1.5 text-xs rounded border border-light-outline-variant bg-white dark:bg-dark-surface"
                 />
+                {errors.pincode && <span className="text-[11px] text-red-600">{errors.pincode}</span>}
               </div>
             </div>
           </div>
@@ -2304,6 +2444,31 @@ export function StudentAdmissionWizard({ currentUser, initialMode = 'list' }) {
           </div>
         </div>
       </section>
+
+      {showQuickAddModal && (
+        <QuickAddStudentModal
+          onClose={() => setShowQuickAddModal(false)}
+          onCreated={(newStu) => {
+            setExistingStudents((prev) => [newStu, ...prev])
+            setShowQuickAddModal(false)
+            setDuplicateMatches([])
+            setDuplicateConfirmed(true)
+            setForm((prev) => ({
+              ...prev,
+              existing_student_id: newStu.id,
+              student_code: newStu.student_id || '',
+              full_name: newStu.full_name || prev.full_name,
+              contact_number: newStu.phone || prev.contact_number,
+              email: newStu.email || prev.email,
+              dob: newStu.dob || prev.dob,
+              gender: newStu.gender && newStu.gender !== 'Not Specified' ? newStu.gender : prev.gender,
+              guardian_name: newStu.guardian_name || prev.guardian_name,
+              permanent_address: newStu.address || prev.permanent_address,
+            }))
+            showToast(`Quick-added and selected ${newStu.full_name} (${newStu.student_id})!`)
+          }}
+        />
+      )}
     </div>
   )
 }

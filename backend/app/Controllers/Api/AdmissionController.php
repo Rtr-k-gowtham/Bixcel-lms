@@ -256,14 +256,40 @@ class AdmissionController extends BaseApiController
         if (empty(trim((string) ($input['guardian_name'] ?? '')))) {
             $errors['guardian_name'] = "Father's / Spouse's / Guardian's Name is required.";
         }
-        if (empty(trim((string) ($input['contact_number'] ?? '')))) {
+        $contactDigits = preg_replace('/\D+/', '', (string) ($input['contact_number'] ?? ''));
+        if (strlen($contactDigits) === 12 && str_starts_with($contactDigits, '91')) {
+            $contactDigits = substr($contactDigits, 2);
+        } elseif (strlen($contactDigits) === 11 && str_starts_with($contactDigits, '0')) {
+            $contactDigits = substr($contactDigits, 1);
+        }
+        if ($contactDigits === '') {
             $errors['contact_number'] = 'Contact Number is required.';
+        } elseif (strlen($contactDigits) !== 10 || !preg_match('/^[6-9]\d{9}$/', $contactDigits)) {
+            $errors['contact_number'] = 'Contact Number must be a valid 10-digit mobile number.';
+        }
+        if (!empty($input['email']) && !filter_var(trim((string) $input['email']), FILTER_VALIDATE_EMAIL)) {
+            $errors['email'] = 'Enter a valid Email ID.';
+        }
+        if (!empty($input['aadhaar_number'])) {
+            $aadhaarDigits = preg_replace('/[\s-]+/', '', (string) $input['aadhaar_number']);
+            if (!preg_match('/^\d{12}$/', $aadhaarDigits)) {
+                $errors['aadhaar_number'] = 'Aadhaar Number must be 12 digits.';
+            }
+        }
+        if (!empty($input['pincode']) && !preg_match('/^[1-9]\d{5}$/', trim((string) $input['pincode']))) {
+            $errors['pincode'] = 'Pincode must be a valid 6-digit code.';
         }
         if (empty(trim((string) ($input['permanent_address'] ?? '')))) {
             $errors['permanent_address'] = 'Permanent Address is required.';
         }
         if (empty(trim((string) ($input['course_name'] ?? '')))) {
             $errors['course_name'] = 'Course selection is required.';
+        }
+        if (($input['hear_about_us'] ?? '') === 'Other Reference' && empty(trim((string) ($input['other_reference_desc'] ?? '')))) {
+            $errors['other_reference_desc'] = 'Other Reference description is required.';
+        }
+        if (($input['hear_about_us'] ?? '') === 'Student Reference' && empty(trim((string) ($input['referred_by'] ?? '')))) {
+            $errors['referred_by'] = 'Referring student is required.';
         }
         if (!empty($input['course_start_date']) && !empty($input['course_end_date'])) {
             if (strtotime((string) $input['course_end_date']) < strtotime((string) $input['course_start_date'])) {

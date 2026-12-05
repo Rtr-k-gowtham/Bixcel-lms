@@ -1,4 +1,9 @@
-import React, { useState, useEffect, useMemo } from 'react'
+import React, { useState, useEffect } from 'react'
+import {
+  validatePhoneNumber,
+  validateEmailAddress,
+  validateDateOfBirth,
+} from '../admissions/admissionValidation'
 import { apiService } from '../../services/api'
 
 // Fallback track catalog matching UI reference
@@ -169,13 +174,28 @@ export function StudentManagement({ onOpenAdmissionWizard }) {
   // Create New Student (Direct Modal Submit)
   const handleCreateStudent = async (e) => {
     e.preventDefault()
-    if (!addForm.fullName.trim()) {
-      alert('Student Full Name is required.')
+    if (!addForm.fullName.trim() || addForm.fullName.trim().length < 2) {
+      alert('Student Full Name is required (at least 2 characters).')
       return
     }
-    if (!addForm.phone.trim()) {
-      alert('Phone number is required.')
+    const phoneErr = validatePhoneNumber(addForm.phone, { required: true, label: 'Phone Number' })
+    if (phoneErr) {
+      alert(phoneErr)
       return
+    }
+    if (addForm.email.trim()) {
+      const emailErr = validateEmailAddress(addForm.email, { required: false, label: 'Email ID' })
+      if (emailErr) {
+        alert(emailErr)
+        return
+      }
+    }
+    if (addForm.dob) {
+      const dobErr = validateDateOfBirth(addForm.dob)
+      if (dobErr) {
+        alert(dobErr)
+        return
+      }
     }
 
     setIsCreating(true)
