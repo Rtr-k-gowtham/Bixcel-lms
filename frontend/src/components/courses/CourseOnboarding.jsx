@@ -59,7 +59,7 @@ const getRecordFeeSchedule = (record) => {
   return []
 }
 
-export function CourseOnboarding({ onNavigateToStudents, onNavigateToCourses }) {
+export function CourseOnboarding({ onNavigateToStudents, onNavigateToCourses, onOpenAdmissionWizard }) {
   // Navigation / View Mode: 'list' (Directory table) | 'form' (Full-screen onboarding form)
   const [viewMode, setViewMode] = useState('list')
 
@@ -819,6 +819,14 @@ export function CourseOnboarding({ onNavigateToStudents, onNavigateToCourses }) 
                       <span className="text-[10px] text-light-on-surface-variant block truncate">
                         {selectedStudent.phone} • {selectedStudent.email || 'Email registered'}
                       </span>
+                      <span className="text-[10px] text-light-on-surface-variant block truncate mt-0.5">
+                        Guardian: {selectedStudent.guardian_name || '—'} • {selectedStudent.gender || '—'} • DOB: {selectedStudent.dob || '—'}
+                      </span>
+                      {selectedStudent.address && (
+                        <span className="text-[10px] text-light-on-surface-variant block truncate">
+                          Address: {selectedStudent.address}
+                        </span>
+                      )}
                     </div>
                   </div>
                 ) : (
@@ -1591,6 +1599,16 @@ export function CourseOnboarding({ onNavigateToStudents, onNavigateToCourses }) 
 
             {/* Action Button: Opens Full-Screen Form */}
             <div className="flex items-center gap-2 shrink-0">
+              {onOpenAdmissionWizard && (
+                <button
+                  type="button"
+                  onClick={() => onOpenAdmissionWizard(null)}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-light-primary text-light-primary hover:bg-light-primary-tint font-label text-xs font-semibold shadow-xs transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[16px]">assignment_ind</span>
+                  <span>7-Step Admission Form</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => startFullOnboarding()}

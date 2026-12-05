@@ -102,7 +102,7 @@ const createInitialForm = (nextAdmNo = '') => ({
   counsellor_signature: '',
 })
 
-export function StudentAdmissionWizard({ currentUser, initialMode = 'list' }) {
+export function StudentAdmissionWizard({ currentUser, initialMode = 'list', preselectedStudentId = null }) {
   const [viewMode, setViewMode] = useState(initialMode) // 'list' | 'wizard' | 'print'
   const [admissions, setAdmissions] = useState([])
   const [courses, setCourses] = useState([])
@@ -214,6 +214,43 @@ export function StudentAdmissionWizard({ currentUser, initialMode = 'list' }) {
     loadMasterData()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  // Auto-open wizard & auto-fetch student details when launched from Student Master "Onboard" button
+  useEffect(() => {
+    if (!preselectedStudentId || existingStudents.length === 0) return
+    const stu = existingStudents.find((s) => String(s.id) === String(preselectedStudentId) || s.student_id === preselectedStudentId)
+    if (!stu) return
+    const initFromStudent = async () => {
+      let nextNo = `ADM-${new Date().getFullYear()}-0001`
+      try {
+        const res = await apiService.getNextAdmissionNumber()
+        if (res?.admission_no) nextNo = res.admission_no
+      } catch {
+        // fallback
+      }
+      setForm({
+        ...createInitialForm(nextNo),
+        existing_student_id: stu.id,
+        student_code: stu.student_id || '',
+        full_name: stu.full_name || '',
+        contact_number: stu.phone || '',
+        alternate_number: stu.guardian_phone && stu.guardian_phone !== stu.phone ? stu.guardian_phone : '',
+        email: stu.email || '',
+        dob: stu.dob || '',
+        gender: stu.gender && stu.gender !== 'Not Specified' ? stu.gender : 'Male',
+        blood_group: stu.blood_group || '',
+        guardian_name: stu.guardian_name || '',
+        permanent_address: stu.address || '',
+        photo: stu.avatar || '',
+      })
+      setCurrentStep(1)
+      setCompletedSteps([])
+      setDuplicateMatches([])
+      setDuplicateConfirmed(true)
+      setViewMode('wizard')
+    }
+    initFromStudent()
+  }, [preselectedStudentId, existingStudents])
 
   // Auto-calculate Fee Totals
   useEffect(() => {

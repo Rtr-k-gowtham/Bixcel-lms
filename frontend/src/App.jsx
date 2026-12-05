@@ -85,6 +85,7 @@ function Dashboard({ currentUser, onLogout }) {
   const [currentTab, setCurrentTab] = useState(getInitialTab)
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
   const [matrixPreselectedRole, setMatrixPreselectedRole] = useState('Super Admin')
+  const [preselectedAdmissionStudentId, setPreselectedAdmissionStudentId] = useState(null)
 
   const userRole = currentUser?.role || 'Super Admin'
   const isStudent = userRole === 'Student' || currentUser?.role_code === 'ROLE_STUDENT'
@@ -391,13 +392,26 @@ function Dashboard({ currentUser, onLogout }) {
           ) : currentTab === 'batches' ? (
             <BatchManagement />
           ) : currentTab === 'students' ? (
-            <StudentManagement initialTab="directory" onOpenAdmissionWizard={() => handleTabChange('admissions')} />
+            <StudentManagement
+              initialTab="directory"
+              onOpenAdmissionWizard={(studentId = null) => {
+                setPreselectedAdmissionStudentId(studentId)
+                handleTabChange('admissions')
+              }}
+            />
           ) : currentTab === 'admissions' ? (
-            <StudentAdmissionWizard currentUser={currentUser} />
+            <StudentAdmissionWizard
+              currentUser={currentUser}
+              preselectedStudentId={preselectedAdmissionStudentId}
+            />
           ) : currentTab === 'onboarding' ? (
             <CourseOnboarding
               onNavigateToStudents={() => handleTabChange('students')}
               onNavigateToCourses={() => handleTabChange('courses')}
+              onOpenAdmissionWizard={(studentId = null) => {
+                setPreselectedAdmissionStudentId(studentId)
+                handleTabChange('admissions')
+              }}
             />
           ) : currentTab === 'departments' ? (
             <DepartmentMaster onNavigateToModules={() => handleTabChange('modules')} />

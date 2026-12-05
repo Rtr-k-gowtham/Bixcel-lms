@@ -386,7 +386,7 @@ export function StudentManagement({ onOpenAdmissionWizard }) {
           {onOpenAdmissionWizard && (
             <button
               type="button"
-              onClick={onOpenAdmissionWizard}
+              onClick={() => onOpenAdmissionWizard(null)}
               className="inline-flex items-center gap-1 px-3 py-1.5 rounded border border-light-primary text-light-primary hover:bg-light-primary-tint font-label text-xs font-semibold shadow-xs transition-colors whitespace-nowrap cursor-pointer"
             >
               <span className="material-symbols-outlined text-[15px]">how_to_reg</span>
@@ -696,6 +696,17 @@ export function StudentManagement({ onOpenAdmissionWizard }) {
                         {/* Actions */}
                         <td className="py-2.5 px-3 whitespace-nowrap text-right align-middle">
                           <div className="flex items-center justify-end gap-1">
+                            {onOpenAdmissionWizard && (
+                              <button
+                                type="button"
+                                onClick={() => onOpenAdmissionWizard(s.id)}
+                                title="Onboard / Admit this Student (Auto-fetch details)"
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-light-primary text-light-primary hover:bg-light-primary-tint font-label text-[11px] font-semibold transition-colors cursor-pointer"
+                              >
+                                <span className="material-symbols-outlined text-[14px]">how_to_reg</span>
+                                <span>Onboard</span>
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => setEditingStudent({ ...s })}

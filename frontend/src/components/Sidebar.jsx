@@ -62,7 +62,6 @@ export function Sidebar({ currentTab, onSelectTab, mobileOpen, onCloseMobile, cu
       group: 'People',
       items: [
         { id: 'students', label: 'Student Master', icon: 'groups' },
-        { id: 'admissions', label: 'Student Admission', icon: 'how_to_reg' },
       ],
     })
   }
