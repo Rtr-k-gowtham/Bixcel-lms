@@ -1808,7 +1808,7 @@ export function StudentAdmissionWizard({ currentUser, initialMode = 'list', pres
                 {errors.course_name && <span className="text-[11px] text-red-600">{errors.course_name}</span>}
               </div>
             ) : (
-              <div className="flex flex-col gap-4 rounded-lg border border-light-outline-variant bg-light-surface-container-low/30 p-3.5">
+              <div className="flex flex-col gap-5">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-end">
                   <div>
                     <label className="block text-xs font-semibold mb-1">
@@ -1853,7 +1853,7 @@ export function StudentAdmissionWizard({ currentUser, initialMode = 'list', pres
                       className="w-full sm:w-64 px-2.5 py-1 text-xs rounded border border-light-outline-variant bg-white dark:bg-dark-surface"
                     />
                   </div>
-                  <div className="max-h-72 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 p-2.5 rounded border border-light-outline-variant bg-white dark:bg-dark-surface">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                     {filteredModules.length === 0 ? (
                       <div className="col-span-full text-xs text-light-on-surface-variant py-3 text-center">
                         No modules found in Module Master.
@@ -2052,11 +2052,11 @@ export function StudentAdmissionWizard({ currentUser, initialMode = 'list', pres
                             </div>
                           </div>
 
-                          {/* Collapsible Body */}
+                          {/* Collapsible Body (Full-width, no internal scroll or nested day boxes) */}
                           {isExpanded && (
-                            <div className="p-3.5 space-y-3 max-h-[540px] overflow-y-auto bg-light-surface-container-low/20">
+                            <div className="divide-y divide-light-outline-variant/60 bg-white dark:bg-dark-surface">
                               {daysArr.length === 0 ? (
-                                <div className="text-xs text-light-on-surface-variant italic py-2 text-center">
+                                <div className="text-xs text-light-on-surface-variant italic py-4 text-center">
                                   No day-wise lessons defined for this module ({mod.duration_days || 0} Days).
                                 </div>
                               ) : (
@@ -2065,11 +2065,8 @@ export function StudentAdmissionWizard({ currentUser, initialMode = 'list', pres
                                   const selectedInDay = lessons.filter((l) => l.selected !== false).length
                                   const allDaySelected = lessons.length > 0 && selectedInDay === lessons.length
                                   return (
-                                    <div
-                                      key={dayIdx}
-                                      className="rounded-lg border border-light-outline-variant/80 bg-white dark:bg-dark-surface shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
-                                    >
-                                      <div className="flex items-center justify-between gap-2 px-3 py-2 bg-light-surface-container-low/60 border-b border-light-outline-variant/60">
+                                    <div key={dayIdx} className="px-4 py-3">
+                                      <div className="flex items-center justify-between gap-2 mb-2.5">
                                         <label className="flex items-center gap-2 text-xs font-bold cursor-pointer text-light-on-surface">
                                           <input
                                             type="checkbox"
@@ -2079,7 +2076,7 @@ export function StudentAdmissionWizard({ currentUser, initialMode = 'list', pres
                                               handleToggleCustomDay(modKey, dayIdx, e.target.checked)
                                             }
                                           />
-                                          <span className="px-1.5 py-0.5 rounded bg-light-surface-container-high text-[10px] font-mono">
+                                          <span className="px-2 py-0.5 rounded-md bg-light-primary/10 text-light-primary text-[10px] font-mono font-bold">
                                             Day {dayObj.day ?? dayIdx + 1}
                                           </span>
                                           <span>{dayObj.day_title || 'Daily Curriculum'}</span>
@@ -2089,7 +2086,7 @@ export function StudentAdmissionWizard({ currentUser, initialMode = 'list', pres
                                         </span>
                                       </div>
 
-                                      <div className="p-2.5 grid grid-cols-1 md:grid-cols-2 gap-2">
+                                      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
                                         {lessons.map((lesson, lessonIdx) => {
                                           const isChecked = lesson.selected !== false
                                           const meta = getLessonVisualMeta(lesson)
