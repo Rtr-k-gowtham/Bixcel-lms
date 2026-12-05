@@ -58,6 +58,24 @@ class DatabaseBootstrapper
                 if (!$db->fieldExists('avatar', 'students')) {
                     $forge->addColumn('students', ['avatar' => ['type' => 'TEXT', 'null' => true]]);
                 }
+                if (!$db->fieldExists('alternate_number', 'students')) {
+                    $forge->addColumn('students', ['alternate_number' => ['type' => 'VARCHAR', 'constraint' => 30, 'null' => true]]);
+                }
+                if (!$db->fieldExists('aadhaar_number', 'students')) {
+                    $forge->addColumn('students', ['aadhaar_number' => ['type' => 'VARCHAR', 'constraint' => 30, 'null' => true]]);
+                }
+                if (!$db->fieldExists('state', 'students')) {
+                    $forge->addColumn('students', ['state' => ['type' => 'VARCHAR', 'constraint' => 100, 'null' => true]]);
+                }
+                if (!$db->fieldExists('pincode', 'students')) {
+                    $forge->addColumn('students', ['pincode' => ['type' => 'VARCHAR', 'constraint' => 15, 'null' => true]]);
+                }
+                if (!$db->fieldExists('professional_status', 'students')) {
+                    $forge->addColumn('students', ['professional_status' => ['type' => 'TEXT', 'null' => true]]);
+                }
+                if (!$db->fieldExists('educations', 'students')) {
+                    $forge->addColumn('students', ['educations' => ['type' => 'LONGTEXT', 'null' => true]]);
+                }
             }
 
             if ($db->tableExists('users')) {

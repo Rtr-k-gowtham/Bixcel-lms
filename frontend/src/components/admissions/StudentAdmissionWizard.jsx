@@ -150,14 +150,19 @@ export function StudentAdmissionWizard({ currentUser, initialMode = 'list', pres
       student_code: stu.student_id || '',
       full_name: stu.full_name || prev.full_name,
       contact_number: stu.phone || prev.contact_number,
-      alternate_number: stu.guardian_phone && stu.guardian_phone !== stu.phone ? stu.guardian_phone : prev.alternate_number,
+      alternate_number: stu.alternate_number || (stu.guardian_phone && stu.guardian_phone !== stu.phone ? stu.guardian_phone : prev.alternate_number),
       email: stu.email || prev.email,
+      aadhaar_number: stu.aadhaar_number || prev.aadhaar_number,
       dob: stu.dob || prev.dob,
       gender: stu.gender && stu.gender !== 'Not Specified' ? stu.gender : prev.gender,
       blood_group: stu.blood_group || prev.blood_group,
       guardian_name: stu.guardian_name || prev.guardian_name,
       permanent_address: stu.address || prev.permanent_address,
+      state: stu.state || prev.state,
+      pincode: stu.pincode || prev.pincode,
       photo: stu.avatar || prev.photo,
+      professional_status: Array.isArray(stu.professional_status) && stu.professional_status.length > 0 ? stu.professional_status : prev.professional_status,
+      educations: Array.isArray(stu.educations) && stu.educations.length > 0 ? stu.educations : prev.educations,
     }))
     showToast(`Selected student ${stu.full_name} (${stu.student_id}) from Student Master.`)
   }
@@ -234,14 +239,19 @@ export function StudentAdmissionWizard({ currentUser, initialMode = 'list', pres
         student_code: stu.student_id || '',
         full_name: stu.full_name || '',
         contact_number: stu.phone || '',
-        alternate_number: stu.guardian_phone && stu.guardian_phone !== stu.phone ? stu.guardian_phone : '',
+        alternate_number: stu.alternate_number || (stu.guardian_phone && stu.guardian_phone !== stu.phone ? stu.guardian_phone : ''),
         email: stu.email || '',
+        aadhaar_number: stu.aadhaar_number || '',
         dob: stu.dob || '',
         gender: stu.gender && stu.gender !== 'Not Specified' ? stu.gender : 'Male',
         blood_group: stu.blood_group || '',
         guardian_name: stu.guardian_name || '',
         permanent_address: stu.address || '',
+        state: stu.state || 'Tamil Nadu',
+        pincode: stu.pincode || '',
         photo: stu.avatar || '',
+        professional_status: Array.isArray(stu.professional_status) ? stu.professional_status : [],
+        educations: Array.isArray(stu.educations) && stu.educations.length > 0 ? stu.educations : DEFAULT_EDUCATION_ROWS.map((r) => ({ ...r })),
       })
       setCurrentStep(1)
       setCompletedSteps([])

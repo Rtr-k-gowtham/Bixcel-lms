@@ -168,11 +168,17 @@ class StudentController extends BaseApiController
                 'guardian_phone' => $s['guardian_phone'] ?? $s['phone'],
                 'guardian_email' => $s['guardian_email'] ?? '',
                 'phone' => $s['phone'] ?? '',
+                'alternate_number' => $s['alternate_number'] ?? '',
                 'email' => $s['email'] ?? '',
                 'dob' => $s['dob'] ?? '2004-01-01',
                 'gender' => $s['gender'] ?? 'Not Specified',
                 'blood_group' => $s['blood_group'] ?? 'O+',
                 'address' => $s['address'] ?? '',
+                'state' => $s['state'] ?? '',
+                'pincode' => $s['pincode'] ?? '',
+                'aadhaar_number' => $s['aadhaar_number'] ?? '',
+                'professional_status' => !empty($s['professional_status']) ? (json_decode((string) $s['professional_status'], true) ?? []) : [],
+                'educations' => !empty($s['educations']) ? (json_decode((string) $s['educations'], true) ?? []) : [],
                 'qualification' => 'Undergraduate',
                 'institution' => 'University Partner Institute',
                 'passing_year' => '2025',
@@ -358,6 +364,15 @@ class StudentController extends BaseApiController
         $hashedPassword = password_hash($rawPassword, PASSWORD_DEFAULT);
 
         // 1. Insert into students table
+        $profStatus = $input['professional_status'] ?? [];
+        if (is_array($profStatus)) {
+            $profStatus = json_encode(array_values($profStatus));
+        }
+        $educations = $input['educations'] ?? [];
+        if (is_array($educations)) {
+            $educations = json_encode(array_values($educations));
+        }
+
         $studentData = [
             'student_id' => $studentCode,
             'full_name' => trim((string) $input['full_name']),
@@ -370,11 +385,17 @@ class StudentController extends BaseApiController
             'guardian_phone' => !empty($input['guardian_phone']) ? trim((string) $input['guardian_phone']) : trim((string) $input['phone']),
             'guardian_email' => $input['guardian_email'] ?? '',
             'phone' => trim((string) $input['phone']),
+            'alternate_number' => trim((string) ($input['alternate_number'] ?? '')),
             'email' => !empty($input['email']) ? trim((string) $input['email']) : strtolower(str_replace(' ', '.', trim((string) $input['full_name']))) . '@student.bixcel.edu',
             'dob' => $input['dob'] ?? '2004-01-01',
             'gender' => $input['gender'] ?? 'Not Specified',
-            'blood_group' => $input['blood_group'] ?? 'O+',
+            'blood_group' => $input['blood_group'] ?? '',
             'address' => $input['address'] ?? '',
+            'state' => trim((string) ($input['state'] ?? '')),
+            'pincode' => trim((string) ($input['pincode'] ?? '')),
+            'aadhaar_number' => trim((string) ($input['aadhaar_number'] ?? '')),
+            'professional_status' => $profStatus,
+            'educations' => $educations,
             'status' => $input['status'] ?? 'Active',
             'created_at' => $now,
             'updated_at' => $now,
@@ -517,6 +538,8 @@ class StudentController extends BaseApiController
 
         $responseData = array_merge($studentData, [
             'id' => (int) $studentId,
+            'professional_status' => is_string($studentData['professional_status']) ? (json_decode($studentData['professional_status'], true) ?? []) : [],
+            'educations' => is_string($studentData['educations']) ? (json_decode($studentData['educations'], true) ?? []) : [],
             'course_mode' => $isRealTrack ? ($input['course_mode'] ?? 'standard') : 'unassigned',
             'track' => $track,
             'batch' => $batch,
@@ -550,10 +573,16 @@ class StudentController extends BaseApiController
         }
 
         $updateData = [];
-        foreach (['full_name', 'username', 'avatar', 'guardian_name', 'guardian_relation', 'guardian_phone', 'guardian_email', 'phone', 'email', 'dob', 'gender', 'blood_group', 'address', 'status'] as $field) {
+        foreach (['full_name', 'username', 'avatar', 'guardian_name', 'guardian_relation', 'guardian_phone', 'guardian_email', 'phone', 'alternate_number', 'email', 'dob', 'gender', 'blood_group', 'address', 'state', 'pincode', 'aadhaar_number', 'status'] as $field) {
             if (isset($input[$field])) {
                 $updateData[$field] = $input[$field];
             }
+        }
+        if (isset($input['professional_status'])) {
+            $updateData['professional_status'] = is_array($input['professional_status']) ? json_encode(array_values($input['professional_status'])) : $input['professional_status'];
+        }
+        if (isset($input['educations'])) {
+            $updateData['educations'] = is_array($input['educations']) ? json_encode(array_values($input['educations'])) : $input['educations'];
         }
         if (!empty($input['password'])) {
             $rawPass = trim((string) $input['password']);

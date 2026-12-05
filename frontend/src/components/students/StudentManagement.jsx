@@ -3,7 +3,16 @@ import {
   validatePhoneNumber,
   validateEmailAddress,
   validateDateOfBirth,
+  validateAadhaarNumber,
+  validatePincodeValue,
 } from '../admissions/admissionValidation'
+import {
+  BLOOD_GROUPS,
+  INDIAN_STATES,
+  PROFESSIONAL_STATUS_OPTIONS,
+  QUALIFICATION_OPTIONS,
+  DEFAULT_EDUCATION_ROWS,
+} from '../admissions/admissionConstants'
 import { apiService } from '../../services/api'
 
 // Fallback track catalog matching UI reference
@@ -57,25 +66,31 @@ const INITIAL_ADD_FORM = {
   fullName: '',
   studentId: '',
   phone: '',
+  alternateNumber: '',
   email: '',
-  track: 'Full-Stack Web Development',
-  batch: 'BIX-DEV-26A',
-  courseMode: 'standard',
-  instructionalDays: 36,
+  aadhaarNumber: '',
+  track: '',
+  batch: '',
+  courseMode: 'unassigned',
+  instructionalDays: 0,
   status: 'Active',
-  guardianName: 'Self / Guardian',
+  guardianName: '',
   guardianPhone: '',
   guardianRelation: 'Guardian',
   feePlan: 'Standard',
-  feeStatus: 'Paid',
+  feeStatus: 'Pending',
   username: '',
   password: 'Student@123',
   showPassword: false,
-  dob: '2004-05-15',
+  dob: '',
   gender: 'Male',
-  bloodGroup: 'O+',
+  bloodGroup: '',
   address: '',
+  state: 'Tamil Nadu',
+  pincode: '',
   avatar: '',
+  professionalStatus: [],
+  educations: DEFAULT_EDUCATION_ROWS.slice(0, 4).map((r) => ({ ...r })),
 }
 
 const handleAvatarUpload = (e, callback) => {
@@ -167,6 +182,7 @@ export function StudentManagement({ onOpenAdmissionWizard }) {
       track: '',
       batch: '',
       instructionalDays: 0,
+      educations: DEFAULT_EDUCATION_ROWS.slice(0, 4).map((r) => ({ ...r })),
     })
     setShowAddModal(true)
   }
@@ -174,13 +190,35 @@ export function StudentManagement({ onOpenAdmissionWizard }) {
   // Create New Student (Direct Modal Submit)
   const handleCreateStudent = async (e) => {
     e.preventDefault()
+    if (!addForm.avatar) {
+      alert('Student Photo is required.')
+      return
+    }
     if (!addForm.fullName.trim() || addForm.fullName.trim().length < 2) {
       alert('Student Full Name is required (at least 2 characters).')
       return
     }
-    const phoneErr = validatePhoneNumber(addForm.phone, { required: true, label: 'Phone Number' })
+    const dobErr = validateDateOfBirth(addForm.dob)
+    if (dobErr) {
+      alert(dobErr)
+      return
+    }
+    if (!addForm.gender) {
+      alert('Gender is required.')
+      return
+    }
+    if (!addForm.guardianName.trim()) {
+      alert("Father's / Spouse's / Guardian's Name is required.")
+      return
+    }
+    const phoneErr = validatePhoneNumber(addForm.phone, { required: true, label: 'Contact Number' })
     if (phoneErr) {
       alert(phoneErr)
+      return
+    }
+    const altPhoneErr = validatePhoneNumber(addForm.alternateNumber, { required: false, label: 'Alternate Number' })
+    if (altPhoneErr) {
+      alert(altPhoneErr)
       return
     }
     if (addForm.email.trim()) {
@@ -190,12 +228,19 @@ export function StudentManagement({ onOpenAdmissionWizard }) {
         return
       }
     }
-    if (addForm.dob) {
-      const dobErr = validateDateOfBirth(addForm.dob)
-      if (dobErr) {
-        alert(dobErr)
-        return
-      }
+    const aadhaarErr = validateAadhaarNumber(addForm.aadhaarNumber)
+    if (aadhaarErr) {
+      alert(aadhaarErr)
+      return
+    }
+    if (!addForm.address.trim() || addForm.address.trim().length < 5) {
+      alert('Permanent Address is required (at least 5 characters).')
+      return
+    }
+    const pinErr = validatePincodeValue(addForm.pincode)
+    if (pinErr) {
+      alert(pinErr)
+      return
     }
 
     setIsCreating(true)
@@ -210,7 +255,9 @@ export function StudentManagement({ onOpenAdmissionWizard }) {
       student_id: autoId,
       full_name: nameClean,
       phone: addForm.phone.trim(),
+      alternate_number: addForm.alternateNumber.trim(),
       email: autoEmail,
+      aadhaar_number: addForm.aadhaarNumber.trim(),
       username: autoUser,
       password: autoPass,
       raw_password: autoPass,
@@ -220,13 +267,17 @@ export function StudentManagement({ onOpenAdmissionWizard }) {
       status: addForm.status || 'Active',
       course_mode: addForm.track ? 'standard' : 'unassigned',
       instructional_days: 0,
-      guardian_name: addForm.guardianName.trim() || 'Self / Guardian',
-      guardian_phone: addForm.guardianPhone.trim() || addForm.phone.trim(),
+      guardian_name: addForm.guardianName.trim(),
+      guardian_phone: addForm.alternateNumber.trim() || addForm.phone.trim(),
       guardian_relation: addForm.guardianRelation || 'Guardian',
-      dob: addForm.dob || '2004-05-15',
-      gender: addForm.gender || 'Not Specified',
-      blood_group: addForm.bloodGroup || 'O+',
-      address: addForm.address.trim() || '',
+      dob: addForm.dob,
+      gender: addForm.gender,
+      blood_group: addForm.bloodGroup || '',
+      address: addForm.address.trim(),
+      state: addForm.state || '',
+      pincode: addForm.pincode ? String(addForm.pincode).trim() : '',
+      professional_status: addForm.professionalStatus || [],
+      educations: addForm.educations || [],
       fee_plan: 'Standard',
       fee_status: 'Pending',
     }
@@ -778,7 +829,7 @@ export function StudentManagement({ onOpenAdmissionWizard }) {
       {/* ===================================================================== */}
       {showAddModal && (
         <div className="fixed inset-0 z-50 bg-sidebar/60 backdrop-blur-xs flex items-center justify-center p-3 animate-fadeIn">
-          <div className="bg-light-surface-container-lowest dark:bg-dark-surface-bright border border-light-outline-variant dark:border-dark-outline-variant rounded-md shadow-modal w-full max-w-2xl p-4 flex flex-col gap-3 max-h-[92vh] overflow-y-auto animate-in fade-in zoom-in-95 duration-150">
+          <div className="bg-light-surface-container-lowest dark:bg-dark-surface-bright border border-light-outline-variant dark:border-dark-outline-variant rounded-md shadow-modal w-full max-w-4xl p-5 flex flex-col gap-3 max-h-[94vh] overflow-y-auto animate-in fade-in zoom-in-95 duration-150">
             {/* Modal Header */}
             <div className="flex items-center justify-between border-b border-light-outline-variant dark:border-dark-outline-variant pb-2.5">
               <div className="flex items-center gap-2">
@@ -790,36 +841,47 @@ export function StudentManagement({ onOpenAdmissionWizard }) {
                     Add New Student
                   </h3>
                   <span className="text-[11px] text-light-on-surface-variant block">
-                    Directly enroll student profile and create portal credentials
+                    Complete student personal, professional &amp; educational registration (auto-syncs to Onboarding)
                   </span>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setShowAddModal(false)}
-                className="p-1 rounded text-light-on-surface-variant hover:text-light-on-surface hover:bg-light-surface-container-low"
+                className="p-1 rounded text-light-on-surface-variant hover:text-light-on-surface hover:bg-light-surface-container-low cursor-pointer"
               >
                 <span className="material-symbols-outlined text-[18px]">close</span>
               </button>
             </div>
 
-            <form onSubmit={handleCreateStudent} className="flex flex-col gap-3 text-xs">
-              {/* Photo & Identity Section */}
+            <form onSubmit={handleCreateStudent} className="flex flex-col gap-4 text-xs">
+              {/* Photo & Core Identity */}
               <div className="p-3 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant flex flex-col sm:flex-row items-center gap-3">
-                <div className="relative group shrink-0">
-                  {addForm.avatar ? (
-                    <img
-                      src={addForm.avatar}
-                      alt="Avatar Preview"
-                      className="w-14 h-14 rounded-full object-cover border-2 border-light-primary shadow-xs"
-                    />
-                  ) : (
-                    <div className="w-14 h-14 rounded-full bg-light-primary text-light-on-primary font-bold text-base flex items-center justify-center shadow-xs">
-                      {getInitials(addForm.fullName || 'New Student')}
-                    </div>
-                  )}
-                  <label className="absolute inset-0 rounded-full bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white cursor-pointer transition-opacity">
-                    <span className="material-symbols-outlined text-[18px]">photo_camera</span>
+                <div className="flex flex-col items-center gap-1 shrink-0">
+                  <div className="relative group">
+                    {addForm.avatar ? (
+                      <img
+                        src={addForm.avatar}
+                        alt="Avatar Preview"
+                        className="w-16 h-16 rounded-full object-cover border-2 border-light-primary shadow-xs"
+                      />
+                    ) : (
+                      <div className="w-16 h-16 rounded-full bg-light-primary text-light-on-primary font-bold text-base flex items-center justify-center shadow-xs">
+                        {getInitials(addForm.fullName || 'New Student')}
+                      </div>
+                    )}
+                    <label className="absolute inset-0 rounded-full bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center text-white cursor-pointer transition-opacity">
+                      <span className="material-symbols-outlined text-[18px]">photo_camera</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => handleAvatarUpload(e, (data) => setAddForm((prev) => ({ ...prev, avatar: data })))}
+                      />
+                    </label>
+                  </div>
+                  <label className="text-[10px] font-bold text-light-primary cursor-pointer hover:underline">
+                    Upload Photo *
                     <input
                       type="file"
                       accept="image/*"
@@ -828,15 +890,16 @@ export function StudentManagement({ onOpenAdmissionWizard }) {
                     />
                   </label>
                 </div>
-                <div className="flex-1 w-full grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+
+                <div className="flex-1 w-full grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                   <div>
-                    <label className="block text-[11px] font-semibold text-light-on-surface dark:text-dark-on-surface mb-0.5">
-                      Student Full Name *
+                    <label className="block text-[11px] font-semibold mb-0.5">
+                      Full Name <span className="text-red-500">*</span>
                     </label>
                     <input
                       type="text"
                       required
-                      placeholder="e.g. Gowtham T"
+                      placeholder="Student full name"
                       value={addForm.fullName}
                       onChange={(e) => {
                         const val = e.target.value
@@ -848,65 +911,333 @@ export function StudentManagement({ onOpenAdmissionWizard }) {
                           email: prev.email ? prev.email : (autoUser ? `${autoUser}@student.bixcel.edu` : ''),
                         }))
                       }}
-                      className="w-full px-2.5 py-1.5 text-xs rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-bright text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:ring-1 focus:ring-light-primary"
+                      className="w-full px-2.5 py-1.5 text-xs rounded border border-light-outline-variant bg-white dark:bg-dark-surface"
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-semibold text-light-on-surface dark:text-dark-on-surface mb-0.5">
-                      Student Registration ID *
+                    <label className="block text-[11px] font-semibold mb-0.5">
+                      Student ID <span className="text-red-500">*</span>
                     </label>
                     <input
                       type="text"
                       required
                       value={addForm.studentId}
                       onChange={(e) => setAddForm((prev) => ({ ...prev, studentId: e.target.value }))}
-                      className="w-full px-2.5 py-1.5 text-xs font-mono font-bold rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-bright text-light-primary dark:text-dark-primary focus:outline-none focus:ring-1 focus:ring-light-primary"
+                      className="w-full px-2.5 py-1.5 text-xs font-mono font-bold rounded border border-light-outline-variant bg-white dark:bg-dark-surface text-light-primary"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold mb-0.5">
+                      Date of Birth <span className="text-red-500">*</span>
+                    </label>
+                    <input
+                      type="date"
+                      required
+                      value={addForm.dob}
+                      onChange={(e) => setAddForm((prev) => ({ ...prev, dob: e.target.value }))}
+                      className="w-full px-2.5 py-1.5 text-xs rounded border border-light-outline-variant bg-white dark:bg-dark-surface"
                     />
                   </div>
                 </div>
               </div>
 
-              {/* Contact Information */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              {/* Personal & Contact Grid */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-[11px] font-semibold text-light-on-surface dark:text-dark-on-surface mb-0.5">
-                    Phone Number *
+                  <label className="block text-[11px] font-semibold mb-1">
+                    Gender <span className="text-red-500">*</span>
+                  </label>
+                  <div className="flex items-center gap-3 pt-1">
+                    {['Male', 'Female', 'Other'].map((g) => (
+                      <label key={g} className="inline-flex items-center gap-1 text-xs cursor-pointer">
+                        <input
+                          type="radio"
+                          name="add_student_gender"
+                          checked={addForm.gender === g}
+                          onChange={() => setAddForm((prev) => ({ ...prev, gender: g }))}
+                        />
+                        <span>{g}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold mb-0.5">
+                    Father&apos;s / Spouse&apos;s / Guardian&apos;s Name <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Guardian full name"
+                    value={addForm.guardianName}
+                    onChange={(e) => setAddForm((prev) => ({ ...prev, guardianName: e.target.value }))}
+                    className="w-full px-2.5 py-1.5 text-xs rounded border border-light-outline-variant bg-white dark:bg-dark-surface"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold mb-0.5">
+                    Contact Number <span className="text-red-500">*</span>
                   </label>
                   <input
                     type="tel"
                     required
-                    placeholder="+91 98765 43210"
+                    placeholder="10-digit mobile"
                     value={addForm.phone}
                     onChange={(e) => setAddForm((prev) => ({ ...prev, phone: e.target.value }))}
-                    className="w-full px-2.5 py-1.5 text-xs font-mono rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:ring-1 focus:ring-light-primary"
+                    className="w-full px-2.5 py-1.5 text-xs font-mono rounded border border-light-outline-variant bg-white dark:bg-dark-surface"
                   />
                 </div>
+
                 <div>
-                  <label className="block text-[11px] font-semibold text-light-on-surface dark:text-dark-on-surface mb-0.5">
-                    Email Address
-                  </label>
+                  <label className="block text-[11px] font-semibold mb-0.5">Alternate Number</label>
+                  <input
+                    type="tel"
+                    placeholder="Optional alternate phone"
+                    value={addForm.alternateNumber}
+                    onChange={(e) => setAddForm((prev) => ({ ...prev, alternateNumber: e.target.value }))}
+                    className="w-full px-2.5 py-1.5 text-xs font-mono rounded border border-light-outline-variant bg-white dark:bg-dark-surface"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold mb-0.5">Email ID</label>
                   <input
                     type="email"
-                    placeholder="student@bixcel.edu"
+                    placeholder="student@example.com"
                     value={addForm.email}
                     onChange={(e) => setAddForm((prev) => ({ ...prev, email: e.target.value }))}
-                    className="w-full px-2.5 py-1.5 text-xs rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:ring-1 focus:ring-light-primary"
+                    className="w-full px-2.5 py-1.5 text-xs rounded border border-light-outline-variant bg-white dark:bg-dark-surface"
                   />
                 </div>
+
                 <div>
-                  <label className="block text-[11px] font-semibold text-light-on-surface dark:text-dark-on-surface mb-0.5">
-                    Enrollment Status
-                  </label>
+                  <label className="block text-[11px] font-semibold mb-0.5">Aadhaar Number</label>
+                  <input
+                    type="text"
+                    placeholder="12-digit Aadhaar (optional)"
+                    value={addForm.aadhaarNumber}
+                    onChange={(e) => setAddForm((prev) => ({ ...prev, aadhaarNumber: e.target.value }))}
+                    className="w-full px-2.5 py-1.5 text-xs font-mono rounded border border-light-outline-variant bg-white dark:bg-dark-surface"
+                  />
+                </div>
+              </div>
+
+              {/* Permanent Address + Blood Group / State / Pincode */}
+              <div>
+                <label className="block text-[11px] font-semibold mb-0.5">
+                  Permanent Address <span className="text-red-500">*</span>
+                </label>
+                <textarea
+                  rows={2}
+                  required
+                  placeholder="Door No, Street, Area, City"
+                  value={addForm.address}
+                  onChange={(e) => setAddForm((prev) => ({ ...prev, address: e.target.value }))}
+                  className="w-full px-2.5 py-1.5 text-xs rounded border border-light-outline-variant bg-white dark:bg-dark-surface"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-[11px] font-semibold mb-0.5">Blood Group</label>
                   <select
-                    value={addForm.status}
-                    onChange={(e) => setAddForm((prev) => ({ ...prev, status: e.target.value }))}
-                    className="w-full px-2.5 py-1.5 text-xs rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:ring-1 focus:ring-light-primary"
+                    value={addForm.bloodGroup}
+                    onChange={(e) => setAddForm((prev) => ({ ...prev, bloodGroup: e.target.value }))}
+                    className="w-full px-2.5 py-1.5 text-xs rounded border border-light-outline-variant bg-white dark:bg-dark-surface"
                   >
-                    <option value="Active">Active</option>
-                    <option value="Pending">Pending</option>
-                    <option value="On Leave">On Leave</option>
-                    <option value="Dropped">Dropped</option>
+                    <option value="">Select Blood Group</option>
+                    {BLOOD_GROUPS.map((b) => (
+                      <option key={b} value={b}>{b}</option>
+                    ))}
                   </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold mb-0.5">State</label>
+                  <select
+                    value={addForm.state}
+                    onChange={(e) => setAddForm((prev) => ({ ...prev, state: e.target.value }))}
+                    className="w-full px-2.5 py-1.5 text-xs rounded border border-light-outline-variant bg-white dark:bg-dark-surface"
+                  >
+                    <option value="">Select State</option>
+                    {INDIAN_STATES.map((st) => (
+                      <option key={st} value={st}>{st}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold mb-0.5">Pincode</label>
+                  <input
+                    type="number"
+                    placeholder="6-digit pincode"
+                    value={addForm.pincode}
+                    onChange={(e) => setAddForm((prev) => ({ ...prev, pincode: e.target.value }))}
+                    className="w-full px-2.5 py-1.5 text-xs rounded border border-light-outline-variant bg-white dark:bg-dark-surface"
+                  />
+                </div>
+              </div>
+
+              {/* A. Professional / Personal Status */}
+              <div className="p-3 rounded border border-light-outline-variant bg-light-surface-container-low/40">
+                <label className="block text-[11px] font-bold mb-1.5">Professional / Personal Status (Multi-select)</label>
+                <div className="flex flex-wrap gap-2">
+                  {PROFESSIONAL_STATUS_OPTIONS.map((opt) => {
+                    const checked = (addForm.professionalStatus || []).includes(opt)
+                    return (
+                      <label
+                        key={opt}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded border text-[11px] cursor-pointer ${
+                          checked
+                            ? 'bg-light-primary-tint border-light-primary text-light-primary font-bold'
+                            : 'border-light-outline-variant bg-white'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() =>
+                            setAddForm((prev) => ({
+                              ...prev,
+                              professionalStatus: checked
+                                ? prev.professionalStatus.filter((s) => s !== opt)
+                                : [...prev.professionalStatus, opt],
+                            }))
+                          }
+                        />
+                        <span>{opt}</span>
+                      </label>
+                    )
+                  })}
+                </div>
+              </div>
+
+              {/* B. Educational Qualification Table */}
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-[11px] font-bold">Educational Qualification</label>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setAddForm((prev) => ({
+                        ...prev,
+                        educations: [
+                          ...prev.educations,
+                          { qualification: 'Other', custom_qualification: '', institution_name: '', year_of_passing: '', percentage: '' },
+                        ],
+                      }))
+                    }
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-light-primary text-light-on-primary text-[10px] font-semibold cursor-pointer"
+                  >
+                    <span className="material-symbols-outlined text-[13px]">add</span>
+                    <span>Add Row</span>
+                  </button>
+                </div>
+
+                <div className="overflow-x-auto border border-light-outline-variant rounded">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="bg-light-surface-container-low border-b border-light-outline-variant text-[10px] font-bold">
+                        <th className="py-1.5 px-2">Qualification</th>
+                        <th className="py-1.5 px-2">Institution Name</th>
+                        <th className="py-1.5 px-2 w-24">Year of Passing</th>
+                        <th className="py-1.5 px-2 w-24">Percentage</th>
+                        <th className="py-1.5 px-2 w-8"></th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-light-outline-variant/60">
+                      {(addForm.educations || []).map((row, idx) => (
+                        <tr key={idx}>
+                          <td className="p-1.5 align-top">
+                            <select
+                              value={row.qualification}
+                              onChange={(e) => {
+                                const next = [...addForm.educations]
+                                next[idx] = { ...next[idx], qualification: e.target.value }
+                                setAddForm({ ...addForm, educations: next })
+                              }}
+                              className="w-full px-1.5 py-1 text-[11px] rounded border border-light-outline-variant bg-white"
+                            >
+                              {QUALIFICATION_OPTIONS.map((q) => (
+                                <option key={q} value={q}>{q}</option>
+                              ))}
+                            </select>
+                            {row.qualification === 'Other' && (
+                              <input
+                                type="text"
+                                placeholder="Custom qualification..."
+                                value={row.custom_qualification || ''}
+                                onChange={(e) => {
+                                  const next = [...addForm.educations]
+                                  next[idx] = { ...next[idx], custom_qualification: e.target.value }
+                                  setAddForm({ ...addForm, educations: next })
+                                }}
+                                className="mt-1 w-full px-1.5 py-1 text-[11px] rounded border border-light-outline-variant bg-white"
+                              />
+                            )}
+                          </td>
+                          <td className="p-1.5 align-top">
+                            <input
+                              type="text"
+                              placeholder="School / College"
+                              value={row.institution_name}
+                              onChange={(e) => {
+                                const next = [...addForm.educations]
+                                next[idx] = { ...next[idx], institution_name: e.target.value }
+                                setAddForm({ ...addForm, educations: next })
+                              }}
+                              className="w-full px-1.5 py-1 text-[11px] rounded border border-light-outline-variant bg-white"
+                            />
+                          </td>
+                          <td className="p-1.5 align-top">
+                            <input
+                              type="number"
+                              placeholder="YYYY"
+                              value={row.year_of_passing}
+                              onChange={(e) => {
+                                const next = [...addForm.educations]
+                                next[idx] = { ...next[idx], year_of_passing: e.target.value }
+                                setAddForm({ ...addForm, educations: next })
+                              }}
+                              className="w-full px-1.5 py-1 text-[11px] rounded border border-light-outline-variant bg-white"
+                            />
+                          </td>
+                          <td className="p-1.5 align-top">
+                            <input
+                              type="number"
+                              step="0.01"
+                              placeholder="%"
+                              value={row.percentage}
+                              onChange={(e) => {
+                                const next = [...addForm.educations]
+                                next[idx] = { ...next[idx], percentage: e.target.value }
+                                setAddForm({ ...addForm, educations: next })
+                              }}
+                              className="w-full px-1.5 py-1 text-[11px] rounded border border-light-outline-variant bg-white"
+                            />
+                          </td>
+                          <td className="p-1.5 align-top text-center">
+                            {addForm.educations.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setAddForm({
+                                    ...addForm,
+                                    educations: addForm.educations.filter((_, i) => i !== idx),
+                                  })
+                                }
+                                className="text-red-500 hover:text-red-700 cursor-pointer"
+                              >
+                                <span className="material-symbols-outlined text-[15px]">delete</span>
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               </div>
 
@@ -918,93 +1249,25 @@ export function StudentManagement({ onOpenAdmissionWizard }) {
                 </span>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div>
-                    <label className="block text-[11px] font-semibold text-light-on-surface dark:text-dark-on-surface mb-0.5">
-                      Portal Username *
-                    </label>
-                    <div className="relative flex items-center">
-                      <input
-                        type="text"
-                        required
-                        value={addForm.username}
-                        onChange={(e) => setAddForm((prev) => ({ ...prev, username: e.target.value }))}
-                        placeholder="e.g. gowtham.t"
-                        className="w-full px-2.5 py-1.5 text-xs font-mono rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-bright text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:ring-1 focus:ring-light-primary"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const auto = addForm.fullName ? addForm.fullName.toLowerCase().replace(/[^a-z0-9]/g, '.') : (addForm.studentId || 'student')
-                          setAddForm((prev) => ({ ...prev, username: auto }))
-                        }}
-                        className="absolute right-1 px-1.5 py-0.5 text-[10px] text-light-primary hover:underline font-semibold"
-                      >
-                        Auto
-                      </button>
-                    </div>
+                    <label className="block text-[11px] font-semibold mb-0.5">Portal Username *</label>
+                    <input
+                      type="text"
+                      required
+                      value={addForm.username}
+                      onChange={(e) => setAddForm((prev) => ({ ...prev, username: e.target.value }))}
+                      className="w-full px-2.5 py-1.5 text-xs font-mono rounded border border-light-outline-variant bg-white"
+                    />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-semibold text-light-on-surface dark:text-dark-on-surface mb-0.5">
-                      Initial Password *
-                    </label>
-                    <div className="relative flex items-center">
-                      <input
-                        type={addForm.showPassword ? 'text' : 'password'}
-                        required
-                        value={addForm.password}
-                        onChange={(e) => setAddForm((prev) => ({ ...prev, password: e.target.value }))}
-                        className="w-full pl-2.5 pr-20 py-1.5 text-xs font-mono rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-bright text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:ring-1 focus:ring-light-primary"
-                      />
-                      <div className="absolute right-1 flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => setAddForm((prev) => ({ ...prev, showPassword: !prev.showPassword }))}
-                          className="p-1 text-light-on-surface-variant hover:text-light-on-surface"
-                        >
-                          <span className="material-symbols-outlined text-[15px]">
-                            {addForm.showPassword ? 'visibility_off' : 'visibility'}
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const rnd = 'Bixcel@' + Math.floor(1000 + Math.random() * 9000)
-                            setAddForm((prev) => ({ ...prev, password: rnd, showPassword: true }))
-                          }}
-                          className="px-1.5 py-0.5 text-[10px] bg-light-primary-tint dark:bg-dark-primary-tint text-light-primary rounded font-semibold hover:bg-light-primary hover:text-white transition-colors"
-                        >
-                          Random
-                        </button>
-                      </div>
-                    </div>
+                    <label className="block text-[11px] font-semibold mb-0.5">Initial Password *</label>
+                    <input
+                      type={addForm.showPassword ? 'text' : 'password'}
+                      required
+                      value={addForm.password}
+                      onChange={(e) => setAddForm((prev) => ({ ...prev, password: e.target.value }))}
+                      className="w-full px-2.5 py-1.5 text-xs font-mono rounded border border-light-outline-variant bg-white"
+                    />
                   </div>
-                </div>
-              </div>
-
-              {/* Optional Guardian Details */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <div>
-                  <label className="block text-[11px] font-semibold text-light-on-surface dark:text-dark-on-surface mb-0.5">
-                    Guardian / Parent Name (Optional)
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Self / Guardian"
-                    value={addForm.guardianName}
-                    onChange={(e) => setAddForm((prev) => ({ ...prev, guardianName: e.target.value }))}
-                    className="w-full px-2.5 py-1.5 text-xs rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-light-on-surface dark:text-dark-on-surface mb-0.5">
-                    Guardian Phone (Optional)
-                  </label>
-                  <input
-                    type="tel"
-                    placeholder="Same as student if empty"
-                    value={addForm.guardianPhone}
-                    onChange={(e) => setAddForm((prev) => ({ ...prev, guardianPhone: e.target.value }))}
-                    className="w-full px-2.5 py-1.5 text-xs font-mono rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface"
-                  />
                 </div>
               </div>
 
@@ -1013,14 +1276,14 @@ export function StudentManagement({ onOpenAdmissionWizard }) {
                 <button
                   type="button"
                   onClick={() => setShowAddModal(false)}
-                  className="px-3.5 py-1.5 rounded border border-light-outline-variant dark:border-dark-outline-variant text-xs font-semibold hover:bg-light-surface-container-low transition-colors"
+                  className="px-3.5 py-1.5 rounded border border-light-outline-variant dark:border-dark-outline-variant text-xs font-semibold hover:bg-light-surface-container-low transition-colors cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={isCreating}
-                  className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded bg-light-primary text-light-on-primary font-semibold text-xs shadow-xs hover:bg-light-primary-container disabled:opacity-50 transition-colors"
+                  className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded bg-light-primary text-light-on-primary font-semibold text-xs shadow-xs hover:bg-light-primary-container disabled:opacity-50 transition-colors cursor-pointer"
                 >
                   <span className="material-symbols-outlined text-[16px]">
                     {isCreating ? 'sync' : 'person_add'}
