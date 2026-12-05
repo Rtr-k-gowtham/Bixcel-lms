@@ -311,11 +311,10 @@ class FeeController extends BaseApiController
             'days_60_plus' => ['label' => '60+ Days Critical', 'amount' => 0, 'count' => 0],
         ];
 
-        // Seeded or simulated commitments
-        $sampleCommitments = [
-            'STU-2026-0842' => ['promised_date' => '2026-12-05', 'amount' => 1500.00, 'notes' => 'Mother confirmed bank transfer on salary credit.'],
-            'STU-2026-0844' => ['promised_date' => '2026-12-02', 'amount' => 1200.00, 'notes' => 'Second installment via netbanking.'],
-        ];
+        $totalBilledAll = 0;
+        $totalPaidAll = 0;
+        $totalOverdueDaysSum = 0;
+        $overdueInvoicesCount = 0;
 
         foreach ($invoices as $inv) {
             $sCode = $inv['student_code'];
@@ -325,12 +324,20 @@ class FeeController extends BaseApiController
             $totalAmount = (float) $inv['total_amount'];
             $paidAmount = (float) $inv['paid_amount'];
 
+            $totalBilledAll += $totalAmount;
+            $totalPaidAll += $paidAmount;
+
             $dueDate = $inv['due_date'] ?? date('Y-m-d', strtotime('+15 days'));
             $dueTs = strtotime($dueDate);
 
             $diffDays = (int) floor(($today - $dueTs) / 86400);
             $daysOverdue = max(0, $diffDays);
             $isOverdue = $diffDays > 0 && $balance > 0;
+
+            if ($isOverdue) {
+                $totalOverdueDaysSum += $daysOverdue;
+                $overdueInvoicesCount++;
+            }
 
             // Determine bucket
             if (!$isOverdue) {
@@ -362,12 +369,12 @@ class FeeController extends BaseApiController
                 $buckets[$bucketKey]['count']++;
             }
 
-            $commitment = $sampleCommitments[$sCode] ?? null;
+            $commitment = null;
 
-            $guardianName = $st['guardian_name'] ?? ($inv['student_name'] . ' Guardian');
-            $guardianRelation = $st['guardian_relation'] ?? 'Parent';
-            $guardianPhone = $st['guardian_phone'] ?? ($st['phone'] ?? '+1 (555) 349-2190');
-            $guardianEmail = $st['guardian_email'] ?? 'guardian@gmail.com';
+            $guardianName = $st['guardian_name'] ?? '';
+            $guardianRelation = $st['guardian_relation'] ?? '';
+            $guardianPhone = $st['guardian_phone'] ?? ($st['phone'] ?? '');
+            $guardianEmail = $st['guardian_email'] ?? '';
 
             $feeSchedule = !empty($inv['fee_schedule'])
                 ? (is_string($inv['fee_schedule']) ? json_decode($inv['fee_schedule'], true) : $inv['fee_schedule'])
@@ -378,8 +385,8 @@ class FeeController extends BaseApiController
                 'invoice_no' => $inv['invoice_no'],
                 'student_id' => $sCode,
                 'student_name' => $inv['student_name'],
-                'track' => $inv['track'] ?? 'Full-Stack Web Development',
-                'batch_code' => $inv['batch_code'] ?? 'FSW-2026-A',
+                'track' => $inv['track'] ?? '',
+                'batch_code' => $inv['batch_code'] ?? '',
                 'total_amount' => $totalAmount,
                 'paid_amount' => $paidAmount,
                 'balance_due' => $balance,
@@ -394,12 +401,12 @@ class FeeController extends BaseApiController
                 'guardian_relation' => $guardianRelation,
                 'guardian_phone' => $guardianPhone,
                 'guardian_email' => $guardianEmail,
-                'student_phone' => $st['phone'] ?? '+1 (555) 000-0000',
-                'student_email' => $st['email'] ?? (strtolower(str_replace(' ', '.', $inv['student_name'])) . '@student.bixcel.edu'),
+                'student_phone' => $st['phone'] ?? '',
+                'student_email' => $st['email'] ?? '',
                 'status' => $inv['status'] ?? ($balance <= 0 ? 'Paid' : ($isOverdue ? 'Overdue' : 'Partial Payment')),
                 'commitment' => $commitment,
-                'reminders_count' => $isOverdue ? 2 : 0,
-                'last_reminded_at' => $isOverdue ? '2026-11-22 14:30:00' : null,
+                'reminders_count' => 0,
+                'last_reminded_at' => null,
             ];
         }
 
@@ -407,6 +414,9 @@ class FeeController extends BaseApiController
         foreach ($buckets as &$b) {
             $b['pct'] = $totalBalance > 0 ? round(($b['amount'] / $totalBalance) * 100, 1) : 0;
         }
+
+        $recoveryEfficiencyPct = $totalBilledAll > 0 ? round(($totalPaidAll / $totalBilledAll) * 100, 1) : 0;
+        $avgOverdueDays = $overdueInvoicesCount > 0 ? round($totalOverdueDaysSum / $overdueInvoicesCount, 1) : 0;
 
         return $this->respond([
             'status' => 'success',
@@ -419,10 +429,10 @@ class FeeController extends BaseApiController
                 'total_overdue_balance' => $totalOverdue,
                 'total_current_due' => $totalCurrent,
                 'defaulters_count' => $defaultersCount,
-                'promised_commitments_amount' => 2700.00,
-                'promised_commitments_count' => count($sampleCommitments),
-                'recovery_efficiency_pct' => 74.2,
-                'avg_overdue_days' => 18.5,
+                'promised_commitments_amount' => 0,
+                'promised_commitments_count' => 0,
+                'recovery_efficiency_pct' => $recoveryEfficiencyPct,
+                'avg_overdue_days' => $avgOverdueDays,
                 'as_of_date' => $todayStr,
             ],
         ]);

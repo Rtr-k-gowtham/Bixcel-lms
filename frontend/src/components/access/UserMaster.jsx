@@ -132,7 +132,7 @@ const DEPARTMENTS = [
 ]
 
 export function UserMaster() {
-  const [users, setUsers] = useState(DEFAULT_USERS)
+  const [users, setUsers] = useState([])
   const [search, setSearch] = useState('')
   const [roleFilter, setRoleFilter] = useState('ALL')
   const [statusFilter, setStatusFilter] = useState('ALL')
@@ -179,19 +179,11 @@ export function UserMaster() {
     const fetchUsers = async () => {
       try {
         const res = await apiService.getUsers()
-        if (res && res.status === 'success' && res.data && isMounted) {
-          // Merge API users with bixceltech demo users if not present
-          const apiUsers = res.data
-          const merged = [...apiUsers]
-          DEFAULT_USERS.forEach((def) => {
-            if (!merged.some((u) => u.email.toLowerCase() === def.email.toLowerCase())) {
-              merged.push(def)
-            }
-          })
-          setUsers(merged)
+        if (res && res.status === 'success' && Array.isArray(res.data) && isMounted) {
+          setUsers(res.data)
         }
       } catch (err) {
-        console.warn('Using local fallback for Users:', err)
+        console.warn('Failed to load users from database:', err)
       }
     }
     fetchUsers()

@@ -17,9 +17,6 @@ class DatabaseBootstrapper
             if (!$db->tableExists('students')) {
                 $migrations = \Config\Services::migrations();
                 $migrations->latest();
-
-                $seeder = \Config\Database::seeder();
-                $seeder->call('App\Database\Seeds\DatabaseSeeder');
             }
 
             if (!$db->tableExists('departments')) {
@@ -38,42 +35,12 @@ class DatabaseBootstrapper
                 ]);
                 $forge->addKey('id', true);
                 $forge->createTable('departments', true);
+            }
 
-                $now = date('Y-m-d H:i:s');
-                $db->table('departments')->insertBatch([
-                    [
-                        'code'         => 'DEP-CS',
-                        'name'         => 'Computer Science & Software Engineering',
-                        'description'  => 'Core computer science algorithms and software engineering.',
-                        'head_of_dept' => 'Dr. Alan Wright',
-                        'email'        => 'cs.dept@bixcel.edu',
-                        'phone'        => '+1 (555) 019-2831',
-                        'status'       => 'Active',
-                        'created_at'   => $now,
-                        'updated_at'   => $now,
-                    ],
-                    [
-                        'code'         => 'DEP-FS',
-                        'name'         => 'Full-Stack Web Development',
-                        'description'  => 'Modern client and server web architectures, React, Next.js, and APIs.',
-                        'head_of_dept' => 'Gowtham Tamilkathir',
-                        'email'        => 'fsd.dept@bixcel.edu',
-                        'phone'        => '+1 (555) 019-4829',
-                        'status'       => 'Active',
-                        'created_at'   => $now,
-                        'updated_at'   => $now,
-                    ],
-                    [
-                        'code'         => 'DEP-UIX',
-                        'name'         => 'UI/UX & Product Design',
-                        'description'  => 'User research, prototyping, and design systems.',
-                        'head_of_dept' => 'Sophia Chen',
-                        'email'        => 'design.dept@bixcel.edu',
-                        'phone'        => '+1 (555) 019-3321',
-                        'status'       => 'Active',
-                        'created_at'   => $now,
-                        'updated_at'   => $now,
-                    ],
+            if ($db->tableExists('modules') && !$db->fieldExists('department_id', 'modules')) {
+                $forge = \Config\Database::forge();
+                $forge->addColumn('modules', [
+                    'department_id' => ['type' => 'INT', 'constraint' => 11, 'null' => true],
                 ]);
             }
             self::$bootstrapped = true;

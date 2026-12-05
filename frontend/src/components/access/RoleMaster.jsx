@@ -75,7 +75,7 @@ const DEFAULT_ROLES = [
 ]
 
 export function RoleMaster({ onNavigateToMatrix }) {
-  const [roles, setRoles] = useState(DEFAULT_ROLES)
+  const [roles, setRoles] = useState([])
   const [showModal, setShowModal] = useState(false)
   const [editingRole, setEditingRole] = useState(null)
   const [toast, setToast] = useState('')
@@ -98,7 +98,7 @@ export function RoleMaster({ onNavigateToMatrix }) {
           setRoles(res.data)
         }
       } catch (err) {
-        console.warn('Using local fallback for Roles:', err)
+        console.warn('Failed to load roles from database:', err)
       }
     }
     fetchRoles()

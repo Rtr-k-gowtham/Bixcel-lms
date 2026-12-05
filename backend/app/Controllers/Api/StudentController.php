@@ -227,17 +227,21 @@ class StudentController extends BaseApiController
         $activeCount = count(array_filter($formatted, static fn($s) => $s['status'] === 'Active'));
         $customCount = count(array_filter($formatted, static fn($s) => $s['course_mode'] === 'custom'));
         $standardCount = count(array_filter($formatted, static fn($s) => $s['course_mode'] === 'standard'));
+        $customRatio = $totalStudents > 0 ? round(($customCount / $totalStudents) * 100) . '%' : '0%';
+        $avgDays = $totalStudents > 0
+            ? (int) round(array_sum(array_map(static fn($s) => (int) ($s['instructional_days'] ?? 0), $formatted)) / $totalStudents)
+            : 0;
 
         return $this->respond([
             'status' => 'success',
             'data' => $filtered,
             'meta' => [
-                'total_students' => 1420 + $totalStudents,
-                'active_onboardings_month' => 84,
+                'total_students' => $totalStudents,
+                'active_onboardings_month' => $activeCount,
                 'custom_track_count' => $customCount,
                 'standard_track_count' => $standardCount,
-                'custom_track_ratio' => '67%',
-                'avg_instructional_days' => 36,
+                'custom_track_ratio' => $customRatio,
+                'avg_instructional_days' => $avgDays,
             ],
             'tracks' => self::$tracks,
         ]);
