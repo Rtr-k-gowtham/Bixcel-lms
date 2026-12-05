@@ -55,8 +55,10 @@ const createInitialForm = (nextAdmNo = '') => ({
   professional_status: [],
   educations: DEFAULT_EDUCATION_ROWS.map((r) => ({ ...r })),
   // Step 3
+  course_mode: 'standard',
   course_id: '',
   course_name: '',
+  custom_modules: [],
   preferred_batch_time: 'Morning',
   learning_mode: 'Offline',
   expected_start_date: todayISO(),
@@ -106,6 +108,7 @@ export function StudentAdmissionWizard({ currentUser, initialMode = 'list', pres
   const [viewMode, setViewMode] = useState(initialMode) // 'list' | 'wizard' | 'print'
   const [admissions, setAdmissions] = useState([])
   const [courses, setCourses] = useState([])
+  const [modulesList, setModulesList] = useState([])
   const [batches, setBatches] = useState([])
   const [employees, setEmployees] = useState([])
   const [existingStudents, setExistingStudents] = useState([])
@@ -125,6 +128,8 @@ export function StudentAdmissionWizard({ currentUser, initialMode = 'list', pres
 
   // Course & Student search helpers
   const [courseSearch, setCourseSearch] = useState('')
+  const [moduleSearch, setModuleSearch] = useState('')
+  const [expandedModuleIds, setExpandedModuleIds] = useState({})
   const [studentRefSearch, setStudentRefSearch] = useState('')
   const [printableRecord, setPrintableRecord] = useState(null)
   const [showQuickAddModal, setShowQuickAddModal] = useState(false)
@@ -175,13 +180,14 @@ export function StudentAdmissionWizard({ currentUser, initialMode = 'list', pres
   const loadMasterData = async () => {
     setLoading(true)
     try {
-      const [admRes, crsRes, batRes, stuRes, usrRes, tutRes] = await Promise.allSettled([
+      const [admRes, crsRes, batRes, stuRes, usrRes, tutRes, modRes] = await Promise.allSettled([
         apiService.getAdmissions(),
         apiService.getCourses(),
         apiService.getBatches(),
         apiService.getStudents(),
         apiService.getUsers(),
         apiService.getTutors(),
+        apiService.getModules(),
       ])
 
       if (admRes.status === 'fulfilled' && Array.isArray(admRes.value?.data)) {
@@ -195,6 +201,9 @@ export function StudentAdmissionWizard({ currentUser, initialMode = 'list', pres
       }
       if (stuRes.status === 'fulfilled' && Array.isArray(stuRes.value?.data)) {
         setExistingStudents(stuRes.value.data)
+      }
+      if (modRes.status === 'fulfilled' && Array.isArray(modRes.value?.data)) {
+        setModulesList(modRes.value.data)
       }
 
       const staffNames = new Set()
@@ -413,12 +422,171 @@ export function StudentAdmissionWizard({ currentUser, initialMode = 'list', pres
     }
     setForm((prev) => ({
       ...prev,
+      course_mode: 'standard',
       course_id: crs.id,
       course_name: crs.title,
       course_fee: Number(crs.price) > 0 ? Number(crs.price) : prev.course_fee,
       course_duration: days > 0 ? `${days} Days` : crs.duration || prev.course_duration,
       course_end_date: computedEnd,
     }))
+  }
+
+  // Custom Course helpers (Module Master + customizable days/lessons)
+  const computeCustomTotals = (customModules) => {
+    let totalDays = 0
+    let totalLessons = 0
+    const updatedModules = (customModules || []).map((mod) => {
+      const daysArr = Array.isArray(mod.curriculum_lessons) ? mod.curriculum_lessons : []
+      if (daysArr.length > 0) {
+        let modTotalLessons = 0
+        let modSelectedLessons = 0
+        let activeDayCount = 0
+        daysArr.forEach((dayObj) => {
+          const lessons = Array.isArray(dayObj.lessons) ? dayObj.lessons : []
+          modTotalLessons += lessons.length
+          const selCount = lessons.filter((l) => l.selected !== false).length
+          modSelectedLessons += selCount
+          if (selCount > 0) activeDayCount += 1
+        })
+        const baseDays = Number(mod.duration_days) || daysArr.length
+        const activeDays =
+          modSelectedLessons === 0
+            ? 0
+            : baseDays > 0
+              ? Math.max(1, Math.round((activeDayCount / daysArr.length) * baseDays))
+              : activeDayCount
+        totalDays += activeDays
+        totalLessons += modSelectedLessons
+        return {
+          ...mod,
+          active_days: activeDays,
+          selected_lessons_count: modSelectedLessons,
+          total_lessons_count: modTotalLessons,
+        }
+      }
+      const fallbackDays = Number(mod.duration_days) || 0
+      totalDays += fallbackDays
+      return {
+        ...mod,
+        active_days: fallbackDays,
+        selected_lessons_count: 0,
+        total_lessons_count: 0,
+      }
+    })
+    return { totalDays, totalLessons, updatedModules }
+  }
+
+  const syncCustomCourseMetrics = (nextCustomModules, prevForm) => {
+    const { totalDays, updatedModules } = computeCustomTotals(nextCustomModules)
+    let computedEnd = prevForm.course_end_date
+    if (totalDays > 0 && prevForm.course_start_date) {
+      const d = new Date(prevForm.course_start_date)
+      d.setDate(d.getDate() + totalDays)
+      computedEnd = d.toISOString().slice(0, 10)
+    }
+    return {
+      ...prevForm,
+      custom_modules: updatedModules,
+      course_duration: totalDays > 0 ? `${totalDays} Days` : '',
+      course_end_date: computedEnd,
+    }
+  }
+
+  const handleSwitchCourseMode = (mode) => {
+    if (mode === 'standard') {
+      setForm((prev) => ({ ...prev, course_mode: 'standard' }))
+      return
+    }
+    setForm((prev) => {
+      const base = { ...prev, course_mode: 'custom', course_id: '' }
+      return prev.custom_modules?.length > 0 ? syncCustomCourseMetrics(prev.custom_modules, base) : base
+    })
+  }
+
+  const handleToggleCustomModule = (mod) => {
+    const modKey = String(mod.id ?? mod.code)
+    const exists = (form.custom_modules || []).some((m) => String(m.id ?? m.code) === modKey)
+    if (exists) {
+      setForm((prev) =>
+        syncCustomCourseMetrics(
+          (prev.custom_modules || []).filter((m) => String(m.id ?? m.code) !== modKey),
+          prev
+        )
+      )
+      return
+    }
+    const clonedCurriculum = Array.isArray(mod.curriculum_lessons)
+      ? mod.curriculum_lessons.map((dayObj) => ({
+          ...dayObj,
+          lessons: Array.isArray(dayObj.lessons)
+            ? dayObj.lessons.map((l) => ({ ...l, selected: true }))
+            : [],
+        }))
+      : []
+    const newMod = {
+      id: mod.id,
+      code: mod.code || '',
+      title: mod.title || '',
+      category: mod.category || '',
+      duration_days: Number(mod.duration_days) || clonedCurriculum.length || 0,
+      curriculum_lessons: clonedCurriculum,
+    }
+    setExpandedModuleIds((prev) => ({ ...prev, [modKey]: true }))
+    setForm((prev) => syncCustomCourseMetrics([...(prev.custom_modules || []), newMod], prev))
+  }
+
+  const handleToggleModuleExpand = (modKey) => {
+    setExpandedModuleIds((prev) => ({ ...prev, [modKey]: !prev[modKey] }))
+  }
+
+  const handleToggleCustomLesson = (modKey, dayIdx, lessonIdx) => {
+    setForm((prev) => {
+      const nextMods = (prev.custom_modules || []).map((m) => {
+        if (String(m.id ?? m.code) !== String(modKey)) return m
+        const nextDays = (m.curriculum_lessons || []).map((d, dIdx) => {
+          if (dIdx !== dayIdx) return d
+          return {
+            ...d,
+            lessons: (d.lessons || []).map((l, lIdx) =>
+              lIdx === lessonIdx ? { ...l, selected: l.selected === false } : l
+            ),
+          }
+        })
+        return { ...m, curriculum_lessons: nextDays }
+      })
+      return syncCustomCourseMetrics(nextMods, prev)
+    })
+  }
+
+  const handleToggleCustomDay = (modKey, dayIdx, selectAll) => {
+    setForm((prev) => {
+      const nextMods = (prev.custom_modules || []).map((m) => {
+        if (String(m.id ?? m.code) !== String(modKey)) return m
+        const nextDays = (m.curriculum_lessons || []).map((d, dIdx) => {
+          if (dIdx !== dayIdx) return d
+          return {
+            ...d,
+            lessons: (d.lessons || []).map((l) => ({ ...l, selected: selectAll })),
+          }
+        })
+        return { ...m, curriculum_lessons: nextDays }
+      })
+      return syncCustomCourseMetrics(nextMods, prev)
+    })
+  }
+
+  const handleToggleAllModuleLessons = (modKey, selectAll) => {
+    setForm((prev) => {
+      const nextMods = (prev.custom_modules || []).map((m) => {
+        if (String(m.id ?? m.code) !== String(modKey)) return m
+        const nextDays = (m.curriculum_lessons || []).map((d) => ({
+          ...d,
+          lessons: (d.lessons || []).map((l) => ({ ...l, selected: selectAll })),
+        }))
+        return { ...m, curriculum_lessons: nextDays }
+      })
+      return syncCustomCourseMetrics(nextMods, prev)
+    })
   }
 
   // Batch selection handler (prefills schedule)
@@ -516,7 +684,18 @@ export function StudentAdmissionWizard({ currentUser, initialMode = 'list', pres
         }
       })
     } else if (step === 3) {
-      if (!form.course_name?.trim()) errs.course_name = 'Please select a course from Course Master.'
+      if (form.course_mode === 'custom') {
+        if (!form.course_name?.trim()) {
+          errs.course_name = 'Please enter a Custom Course Title.'
+        }
+        if (!form.custom_modules || form.custom_modules.length === 0) {
+          errs.custom_modules = 'Please select at least one module from Module Master.'
+        } else if (customCourseSummary.totalDays <= 0 && customCourseSummary.totalLessons <= 0) {
+          errs.custom_modules = 'Please select at least one lesson or active module.'
+        }
+      } else {
+        if (!form.course_name?.trim()) errs.course_name = 'Please select a course from Course Master.'
+      }
     } else if (step === 4) {
       if (form.has_previous_cert === 'Yes') {
         const validCerts = (form.certifications || []).filter((c) => c.course_name?.trim() && c.institute_name?.trim())
@@ -662,6 +841,27 @@ export function StudentAdmissionWizard({ currentUser, initialMode = 'list', pres
         (c.category || '').toLowerCase().includes(q)
     )
   }, [courses, courseSearch])
+
+  const filteredModules = useMemo(() => {
+    const q = moduleSearch.trim().toLowerCase()
+    if (!q) return modulesList
+    return modulesList.filter(
+      (m) =>
+        (m.title || '').toLowerCase().includes(q) ||
+        (m.code || '').toLowerCase().includes(q) ||
+        (m.category || '').toLowerCase().includes(q)
+    )
+  }, [modulesList, moduleSearch])
+
+  const customCourseSummary = useMemo(() => {
+    const mods = form.custom_modules || []
+    const { totalDays, totalLessons } = computeCustomTotals(mods)
+    return {
+      moduleCount: mods.length,
+      totalDays,
+      totalLessons,
+    }
+  }, [form.custom_modules])
 
   const filteredStudentRefs = useMemo(() => {
     const q = studentRefSearch.trim().toLowerCase()
@@ -1487,11 +1687,50 @@ export function StudentAdmissionWizard({ currentUser, initialMode = 'list', pres
             <div className="border-b border-light-outline-variant pb-2">
               <h2 className="font-title text-sm font-bold">Step 3 — Course Selection &amp; Background</h2>
               <p className="text-xs text-light-on-surface-variant">
-                Select a course from Course Master and record the student&apos;s prior knowledge &amp; learning goals.
+                Choose a Standard Course from Course Master or build a Custom Course by selecting modules and individual lessons.
               </p>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {/* Course Mode Toggle: Standard Course vs Custom Course */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => handleSwitchCourseMode('standard')}
+                className={`p-3 rounded-lg border text-left transition-all flex items-start gap-2.5 ${
+                  form.course_mode !== 'custom'
+                    ? 'border-light-primary bg-light-primary-container/20 ring-1 ring-light-primary/40'
+                    : 'border-light-outline-variant bg-white dark:bg-dark-surface hover:bg-light-surface-container-low/50'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[20px] text-light-primary mt-0.5">menu_book</span>
+                <div>
+                  <div className="text-xs font-bold text-light-on-surface">Option A: Standard Course</div>
+                  <div className="text-[11px] text-light-on-surface-variant">
+                    Select a pre-defined course program from Course Master.
+                  </div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleSwitchCourseMode('custom')}
+                className={`p-3 rounded-lg border text-left transition-all flex items-start gap-2.5 ${
+                  form.course_mode === 'custom'
+                    ? 'border-light-primary bg-light-primary-container/20 ring-1 ring-light-primary/40'
+                    : 'border-light-outline-variant bg-white dark:bg-dark-surface hover:bg-light-surface-container-low/50'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[20px] text-light-primary mt-0.5">view_quilt</span>
+                <div>
+                  <div className="text-xs font-bold text-light-on-surface">Option B: Custom Course (Modular)</div>
+                  <div className="text-[11px] text-light-on-surface-variant">
+                    Pick modules from Module Master &amp; customize individual days/lessons with live duration.
+                  </div>
+                </div>
+              </button>
+            </div>
+
+            {form.course_mode !== 'custom' ? (
               <div>
                 <label className="block text-xs font-semibold mb-1">
                   Course Name (Course Master) <span className="text-red-500">*</span>
@@ -1517,6 +1756,244 @@ export function StudentAdmissionWizard({ currentUser, initialMode = 'list', pres
                 </select>
                 {errors.course_name && <span className="text-[11px] text-red-600">{errors.course_name}</span>}
               </div>
+            ) : (
+              <div className="flex flex-col gap-4 rounded-lg border border-light-outline-variant bg-light-surface-container-low/30 p-3.5">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-end">
+                  <div>
+                    <label className="block text-xs font-semibold mb-1">
+                      Custom Course Title <span className="text-red-500">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g., Full Stack + UI/UX Custom Track"
+                      value={form.course_name}
+                      onChange={(e) => setForm({ ...form, course_name: e.target.value })}
+                      className="w-full px-3 py-1.5 text-xs rounded border border-light-outline-variant bg-white dark:bg-dark-surface"
+                    />
+                    {errors.course_name && <span className="text-[11px] text-red-600">{errors.course_name}</span>}
+                  </div>
+                  <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-2 flex items-center justify-between">
+                    <div>
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-emerald-700">
+                        Calculated Course Duration
+                      </div>
+                      <div className="text-sm font-bold text-emerald-900">
+                        {customCourseSummary.totalDays} Days{' '}
+                        <span className="text-xs font-medium text-emerald-700">
+                          ({customCourseSummary.moduleCount} Modules • {customCourseSummary.totalLessons} Lessons)
+                        </span>
+                      </div>
+                    </div>
+                    <span className="material-symbols-outlined text-emerald-600 text-[22px]">schedule</span>
+                  </div>
+                </div>
+
+                {/* Module Master Picker */}
+                <div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                    <label className="text-xs font-semibold">
+                      Select Modules from Module Master <span className="text-red-500">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Search modules by name, code, category..."
+                      value={moduleSearch}
+                      onChange={(e) => setModuleSearch(e.target.value)}
+                      className="w-full sm:w-64 px-2.5 py-1 text-xs rounded border border-light-outline-variant bg-white dark:bg-dark-surface"
+                    />
+                  </div>
+                  <div className="max-h-48 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-2 p-2 rounded border border-light-outline-variant bg-white dark:bg-dark-surface">
+                    {filteredModules.length === 0 ? (
+                      <div className="col-span-full text-xs text-light-on-surface-variant py-3 text-center">
+                        No modules found in Module Master.
+                      </div>
+                    ) : (
+                      filteredModules.map((mod) => {
+                        const modKey = String(mod.id ?? mod.code)
+                        const isSelected = (form.custom_modules || []).some(
+                          (m) => String(m.id ?? m.code) === modKey
+                        )
+                        const lessonCount = Array.isArray(mod.curriculum_lessons)
+                          ? mod.curriculum_lessons.reduce(
+                              (sum, d) => sum + (Array.isArray(d.lessons) ? d.lessons.length : 0),
+                              0
+                            )
+                          : 0
+                        return (
+                          <button
+                            key={modKey}
+                            type="button"
+                            onClick={() => handleToggleCustomModule(mod)}
+                            className={`p-2 rounded border text-left transition-all flex items-center justify-between gap-2 ${
+                              isSelected
+                                ? 'border-light-primary bg-light-primary-container/25'
+                                : 'border-light-outline-variant hover:bg-light-surface-container-low/50'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <div className="text-xs font-semibold truncate">{mod.title}</div>
+                              <div className="text-[10px] text-light-on-surface-variant">
+                                {mod.code} • {mod.duration_days || 0} Days
+                                {lessonCount > 0 ? ` • ${lessonCount} Lessons` : ''}
+                              </div>
+                            </div>
+                            <span
+                              className={`shrink-0 px-2 py-0.5 rounded text-[10px] font-bold ${
+                                isSelected
+                                  ? 'bg-light-primary text-white'
+                                  : 'bg-light-surface-container-high text-light-on-surface'
+                              }`}
+                            >
+                              {isSelected ? 'Added' : '+ Add'}
+                            </span>
+                          </button>
+                        )
+                      })
+                    )}
+                  </div>
+                  {errors.custom_modules && (
+                    <span className="text-[11px] text-red-600">{errors.custom_modules}</span>
+                  )}
+                </div>
+
+                {/* Collapsible Selected Modules & Lesson Customization */}
+                {(form.custom_modules || []).length > 0 && (
+                  <div className="flex flex-col gap-2">
+                    <div className="text-xs font-semibold text-light-on-surface">
+                      Customize Modules &amp; Lessons (Click a module to expand/collapse)
+                    </div>
+                    {(form.custom_modules || []).map((mod) => {
+                      const modKey = String(mod.id ?? mod.code)
+                      const isExpanded = !!expandedModuleIds[modKey]
+                      const daysArr = Array.isArray(mod.curriculum_lessons) ? mod.curriculum_lessons : []
+                      return (
+                        <div
+                          key={modKey}
+                          className="rounded-lg border border-light-outline-variant bg-white dark:bg-dark-surface overflow-hidden"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-light-surface-container-low/60">
+                            <button
+                              type="button"
+                              onClick={() => handleToggleModuleExpand(modKey)}
+                              className="flex items-center gap-2 text-left flex-1 min-w-0"
+                            >
+                              <span className="material-symbols-outlined text-[18px] text-light-on-surface-variant">
+                                {isExpanded ? 'expand_more' : 'chevron_right'}
+                              </span>
+                              <div className="min-w-0">
+                                <div className="text-xs font-bold truncate">
+                                  {mod.code ? `[${mod.code}] ` : ''}
+                                  {mod.title}
+                                </div>
+                                <div className="text-[10px] text-light-on-surface-variant">
+                                  Active Duration: {mod.active_days ?? mod.duration_days ?? 0} / {mod.duration_days || 0} Days
+                                  {mod.total_lessons_count > 0
+                                    ? ` • ${mod.selected_lessons_count || 0} / ${mod.total_lessons_count} Lessons Selected`
+                                    : ''}
+                                </div>
+                              </div>
+                            </button>
+                            <div className="flex items-center gap-1.5">
+                              {daysArr.length > 0 && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleToggleAllModuleLessons(modKey, true)}
+                                    className="px-2 py-0.5 text-[10px] font-semibold rounded border border-light-outline-variant hover:bg-light-surface-container-high"
+                                  >
+                                    Select All
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleToggleAllModuleLessons(modKey, false)}
+                                    className="px-2 py-0.5 text-[10px] font-semibold rounded border border-light-outline-variant hover:bg-light-surface-container-high"
+                                  >
+                                    Clear
+                                  </button>
+                                </>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => handleToggleCustomModule(mod)}
+                                className="px-2 py-0.5 text-[10px] font-semibold rounded text-red-600 border border-red-200 hover:bg-red-50"
+                              >
+                                Remove
+                              </button>
+                            </div>
+                          </div>
+
+                          {isExpanded && (
+                            <div className="p-3 border-t border-light-outline-variant flex flex-col gap-2.5 max-h-72 overflow-y-auto">
+                              {daysArr.length === 0 ? (
+                                <div className="text-xs text-light-on-surface-variant italic">
+                                  No day-wise lessons defined for this module ({mod.duration_days || 0} Days).
+                                </div>
+                              ) : (
+                                daysArr.map((dayObj, dayIdx) => {
+                                  const lessons = Array.isArray(dayObj.lessons) ? dayObj.lessons : []
+                                  const allDaySelected =
+                                    lessons.length > 0 && lessons.every((l) => l.selected !== false)
+                                  return (
+                                    <div
+                                      key={dayIdx}
+                                      className="rounded border border-light-outline-variant/70 p-2 bg-light-surface-container-low/20"
+                                    >
+                                      <label className="flex items-center gap-2 text-xs font-semibold cursor-pointer mb-1.5">
+                                        <input
+                                          type="checkbox"
+                                          checked={allDaySelected}
+                                          onChange={(e) =>
+                                            handleToggleCustomDay(modKey, dayIdx, e.target.checked)
+                                          }
+                                        />
+                                        <span>
+                                          Day {dayObj.day ?? dayIdx + 1}
+                                          {dayObj.day_title ? `: ${dayObj.day_title}` : ''}
+                                        </span>
+                                      </label>
+                                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pl-5">
+                                        {lessons.map((lesson, lessonIdx) => (
+                                          <label
+                                            key={lessonIdx}
+                                            className="flex items-start gap-1.5 text-[11px] cursor-pointer text-light-on-surface-variant hover:text-light-on-surface"
+                                          >
+                                            <input
+                                              type="checkbox"
+                                              className="mt-0.5"
+                                              checked={lesson.selected !== false}
+                                              onChange={() =>
+                                                handleToggleCustomLesson(modKey, dayIdx, lessonIdx)
+                                              }
+                                            />
+                                            <span>
+                                              <span className="font-medium text-light-on-surface">
+                                                {lesson.title || `Lesson ${lessonIdx + 1}`}
+                                              </span>
+                                              {(lesson.type || lesson.duration) && (
+                                                <span className="text-[10px] text-light-on-surface-variant">
+                                                  {' '}
+                                                  ({[lesson.type, lesson.duration].filter(Boolean).join(' • ')})
+                                                </span>
+                                              )}
+                                            </span>
+                                          </label>
+                                        ))}
+                                      </div>
+                                    </div>
+                                  )
+                                })
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
 
               <div>
                 <label className="block text-xs font-semibold mb-1">Expected Start Date</label>

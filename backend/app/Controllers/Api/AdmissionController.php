@@ -438,17 +438,34 @@ class AdmissionController extends BaseApiController
             $durationDays = (int) $courseRow['days'];
         }
 
+        $courseMode = ($input['course_mode'] ?? 'standard') === 'custom' ? 'custom' : 'standard';
+        $customModules = is_array($input['custom_modules'] ?? null) ? array_values($input['custom_modules']) : [];
+        $totalModules = 0;
+        if ($courseMode === 'custom' && !empty($customModules)) {
+            $totalModules = count($customModules);
+            if ($durationDays <= 0) {
+                foreach ($customModules as $cm) {
+                    $durationDays += (int) ($cm['active_days'] ?? $cm['duration_days'] ?? 0);
+                }
+            }
+        } elseif ($courseRow && !empty($courseRow['modules'])) {
+            $decodedMods = is_string($courseRow['modules']) ? json_decode($courseRow['modules'], true) : $courseRow['modules'];
+            if (is_array($decodedMods)) {
+                $totalModules = count($decodedMods);
+            }
+        }
+
         $enrollmentModel = new StudentEnrollmentModel();
         $enrollmentModel->insert([
             'student_id'     => $studentId,
             'student_code'   => $studentCode,
             'track'          => $courseName,
-            'category'       => $courseRow['category'] ?? 'General',
+            'category'       => $courseMode === 'custom' ? 'Custom Modular' : ($courseRow['category'] ?? 'General'),
             'batch_id'       => $batchCode,
             'start_date'     => $startDate,
             'end_date'       => $endDate,
             'total_days'     => $durationDays,
-            'total_modules'  => 0,
+            'total_modules'  => $totalModules,
             'status'         => 'Active',
             'tuition_fee'    => $finalFee,
             'paid_amount'    => $paidAmount,
@@ -459,6 +476,23 @@ class AdmissionController extends BaseApiController
             'created_at'     => $now,
             'updated_at'     => $now,
         ]);
+
+        if ($courseMode === 'custom' && !empty($customModules) && $db->tableExists('student_enrolled_modules')) {
+            foreach ($customModules as $cm) {
+                $db->table('student_enrolled_modules')->insert([
+                    'student_id'     => $studentId,
+                    'student_code'   => $studentCode,
+                    'module_code'    => (string) ($cm['code'] ?? ''),
+                    'title'          => (string) ($cm['title'] ?? ''),
+                    'days'           => (int) ($cm['active_days'] ?? $cm['duration_days'] ?? 0),
+                    'is_core'        => 1,
+                    'status'         => 'In Progress',
+                    'completion_pct' => 0,
+                    'created_at'     => $now,
+                    'updated_at'     => $now,
+                ]);
+            }
+        }
 
         // 3. Create Fee Invoice & Payment Records
         $invoiceModel = new FeeInvoiceModel();
@@ -654,8 +688,10 @@ class AdmissionController extends BaseApiController
             'state'                  => $input['state'] ?? '',
             'pincode'                => trim((string) ($input['pincode'] ?? '')),
             'professional_status'    => $profStatus,
+            'course_mode'            => ($input['course_mode'] ?? 'standard') === 'custom' ? 'custom' : 'standard',
             'course_id'              => !empty($input['course_id']) ? (int) $input['course_id'] : null,
             'course_name'            => trim((string) ($input['course_name'] ?? '')),
+            'custom_modules'         => json_encode(is_array($input['custom_modules'] ?? null) ? array_values($input['custom_modules']) : []),
             'preferred_batch_time'   => $input['preferred_batch_time'] ?? '',
             'learning_mode'          => $input['learning_mode'] ?? '',
             'expected_start_date'    => !empty($input['expected_start_date']) ? $input['expected_start_date'] : null,
@@ -769,7 +805,14 @@ class AdmissionController extends BaseApiController
             $payRecords = [];
         }
 
+        $customModules = json_decode((string) ($row['custom_modules'] ?? '[]'), true);
+        if (!is_array($customModules)) {
+            $customModules = [];
+        }
+
         $row['id'] = $id;
+        $row['course_mode'] = $row['course_mode'] ?? 'standard';
+        $row['custom_modules'] = $customModules;
         $row['professional_status'] = $profStatus;
         $row['payment_records'] = $payRecords;
         $row['terms_accepted'] = (bool) ($row['terms_accepted'] ?? false);

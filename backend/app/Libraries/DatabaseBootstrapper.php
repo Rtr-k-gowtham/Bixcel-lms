@@ -131,8 +131,10 @@ class DatabaseBootstrapper
                     // Step 2
                     'professional_status'      => ['type' => 'TEXT', 'null' => true],
                     // Step 3
+                    'course_mode'              => ['type' => 'VARCHAR', 'constraint' => 20, 'default' => 'standard'],
                     'course_id'                => ['type' => 'INT', 'constraint' => 11, 'null' => true],
                     'course_name'              => ['type' => 'VARCHAR', 'constraint' => 255, 'null' => true],
+                    'custom_modules'           => ['type' => 'LONGTEXT', 'null' => true],
                     'preferred_batch_time'     => ['type' => 'VARCHAR', 'constraint' => 50, 'null' => true],
                     'learning_mode'            => ['type' => 'VARCHAR', 'constraint' => 50, 'null' => true],
                     'expected_start_date'      => ['type' => 'DATE', 'null' => true],
@@ -183,6 +185,14 @@ class DatabaseBootstrapper
                 ]);
                 $forge->addKey('id', true);
                 $forge->createTable('student_admissions', true);
+            } else {
+                $forge = \Config\Database::forge();
+                if (!$db->fieldExists('course_mode', 'student_admissions')) {
+                    $forge->addColumn('student_admissions', ['course_mode' => ['type' => 'VARCHAR', 'constraint' => 20, 'default' => 'standard']]);
+                }
+                if (!$db->fieldExists('custom_modules', 'student_admissions')) {
+                    $forge->addColumn('student_admissions', ['custom_modules' => ['type' => 'LONGTEXT', 'null' => true]]);
+                }
             }
 
             if (!$db->tableExists('student_admission_educations')) {
