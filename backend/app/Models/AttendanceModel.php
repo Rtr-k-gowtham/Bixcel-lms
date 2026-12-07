@@ -13,13 +13,20 @@ class AttendanceModel extends Model
     protected $allowedFields = [
         'student_id',
         'student_code',
+        'batch_code',
         'date',
         'session_title',
         'type',
         'status',
+        'in_time',
+        'out_time',
+        'duration_minutes',
         'remarks',
+        'marked_by',
+        'created_at',
+        'updated_at',
     ];
     protected $useTimestamps = true;
     protected $createdField = 'created_at';
-    protected $updatedField = false;
+    protected $updatedField = 'updated_at';
 }

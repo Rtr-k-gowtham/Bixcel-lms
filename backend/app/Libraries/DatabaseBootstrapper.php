@@ -104,6 +104,29 @@ class DatabaseBootstrapper
                 }
             }
 
+            // Student Attendance Ledger columns (In Time, Out Time, Duration, Batch, Marked By)
+            if ($db->tableExists('student_attendance')) {
+                $forge = \Config\Database::forge();
+                if (!$db->fieldExists('batch_code', 'student_attendance')) {
+                    $forge->addColumn('student_attendance', ['batch_code' => ['type' => 'VARCHAR', 'constraint' => 50, 'null' => true]]);
+                }
+                if (!$db->fieldExists('in_time', 'student_attendance')) {
+                    $forge->addColumn('student_attendance', ['in_time' => ['type' => 'VARCHAR', 'constraint' => 20, 'null' => true]]);
+                }
+                if (!$db->fieldExists('out_time', 'student_attendance')) {
+                    $forge->addColumn('student_attendance', ['out_time' => ['type' => 'VARCHAR', 'constraint' => 20, 'null' => true]]);
+                }
+                if (!$db->fieldExists('duration_minutes', 'student_attendance')) {
+                    $forge->addColumn('student_attendance', ['duration_minutes' => ['type' => 'INT', 'constraint' => 11, 'default' => 0]]);
+                }
+                if (!$db->fieldExists('marked_by', 'student_attendance')) {
+                    $forge->addColumn('student_attendance', ['marked_by' => ['type' => 'VARCHAR', 'constraint' => 150, 'null' => true]]);
+                }
+                if (!$db->fieldExists('updated_at', 'student_attendance')) {
+                    $forge->addColumn('student_attendance', ['updated_at' => ['type' => 'DATETIME', 'null' => true]]);
+                }
+            }
+
             // Student Admissions Wizard tables
             if (!$db->tableExists('student_admissions')) {
                 $forge = \Config\Database::forge();

@@ -508,6 +508,28 @@ export const apiService = {
     const response = await apiClient.delete(`/departments/${id}`)
     return response.data
   },
+
+  // Attendance Management & Ledger API
+  getAttendance: async (params = {}) => {
+    const response = await apiClient.get('/attendance', { params })
+    return response.data
+  },
+  getAttendanceRoster: async (params = {}) => {
+    const response = await apiClient.get('/attendance/roster', { params })
+    return response.data
+  },
+  markAttendance: async (data) => {
+    const response = await apiClient.post('/attendance/mark', data)
+    return response.data
+  },
+  updateAttendance: async (id, data) => {
+    const response = await apiClient.put(`/attendance/${id}`, data)
+    return response.data
+  },
+  deleteAttendance: async (id) => {
+    const response = await apiClient.delete(`/attendance/${id}`)
+    return response.data
+  },
 }
 
 export default apiService

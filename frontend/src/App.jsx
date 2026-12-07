@@ -30,6 +30,7 @@ import ExamManagement from './components/exams/ExamManagement'
 import MilestoneManagement from './components/milestones/MilestoneManagement'
 import DepartmentMaster from './components/departments/DepartmentMaster'
 import { StudentAdmissionWizard } from './components/admissions/StudentAdmissionWizard'
+import AttendanceLedger from './components/attendance/AttendanceLedger'
 import LoginScreen from './components/auth/LoginScreen'
 import { apiService } from './services/api'
 
@@ -279,6 +280,8 @@ function Dashboard({ currentUser, onLogout }) {
                         ? 'Batch Management'
                         : currentTab === 'timetable'
                           ? 'Timetable & Daily Scheduling'
+                          : currentTab === 'attendance'
+                            ? 'Attendance Management & Ledger'
                           : currentTab === 'calendar'
                             ? 'Student Environment & Calendar'
                             : currentTab === 'fees'
@@ -376,6 +379,8 @@ function Dashboard({ currentUser, onLogout }) {
             <MilestoneManagement />
           ) : currentTab === 'timetable' ? (
             <TimetableScheduling />
+          ) : currentTab === 'attendance' ? (
+            <AttendanceLedger currentUser={currentUser} />
           ) : currentTab === 'calendar' ? (
             <StudentCalendar currentUser={currentUser} />
           ) : ['courses', 'builder', 'curriculum'].includes(currentTab) ? (

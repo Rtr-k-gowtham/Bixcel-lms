@@ -47,6 +47,9 @@ $defineApiRoutes = static function ($routes) {
     $routes->post('admissions/draft', 'Api\AdmissionController::saveDraft');
     $routes->post('admissions/submit', 'Api\AdmissionController::submit');
     $routes->resource('admissions', ['controller' => 'Api\AdmissionController']);
+    $routes->get('attendance/roster', 'Api\AttendanceController::roster');
+    $routes->post('attendance/mark', 'Api\AttendanceController::mark');
+    $routes->resource('attendance', ['controller' => 'Api\AttendanceController']);
     $routes->resource('enrollments', ['controller' => 'Api\EnrollmentController']);
     $routes->resource('users', ['controller' => 'Api\UserController']);
     $routes->resource('roles', ['controller' => 'Api\RoleController']);
