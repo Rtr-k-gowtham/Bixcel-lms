@@ -29,6 +29,7 @@ $defineApiRoutes = static function ($routes) {
     $routes->get('fees/balance', 'Api\FeeController::balance');
     $routes->post('fees/remind', 'Api\FeeController::sendReminder');
     $routes->post('fees/commitment', 'Api\FeeController::saveCommitment');
+    $routes->post('fees/schedule', 'Api\FeeController::saveSchedule');
     $routes->post('fees/collect', 'Api\FeeController::collect');
     $routes->get('fees/receipt/(:segment)', 'Api\FeeController::receipt/$1');
     $routes->resource('fees', ['controller' => 'Api\FeeController']);

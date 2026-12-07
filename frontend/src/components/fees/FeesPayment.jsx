@@ -16,16 +16,40 @@ export function FeesPayment({ onNavigate }) {
   const [statusFilter, setStatusFilter] = useState('all')
   const [methodFilter, setMethodFilter] = useState('all')
 
-  // Collect Payment Modal State
+  // Collect Payment & Flexible Scheduler Modal State
   const [showCollectModal, setShowCollectModal] = useState(false)
   const [collectingStudentId, setCollectingStudentId] = useState('')
   const [payAmount, setPayAmount] = useState(10000)
   const [paymentMethod, setPaymentMethod] = useState('UPI')
+  const [paymentDate, setPaymentDate] = useState(() => new Date().toISOString().slice(0, 10))
+  const [transactionRef, setTransactionRef] = useState('')
   const [paymentNotes, setPaymentNotes] = useState('Tuition fee collection')
+  const [feeSchedule, setFeeSchedule] = useState([])
+  const [showScheduler, setShowScheduler] = useState(true)
+  const [savingSchedule, setSavingSchedule] = useState(false)
 
   // Receipt Modal State
   const [viewingReceipt, setViewingReceipt] = useState(null)
   const [successToast, setSuccessToast] = useState('')
+
+  const addDaysISO = (days) => {
+    const d = new Date()
+    d.setDate(d.getDate() + days)
+    return d.toISOString().slice(0, 10)
+  }
+
+  const buildSplitSchedule = (balanceAmt, count = 1) => {
+    const bal = Math.max(0, Math.round(Number(balanceAmt) || 0))
+    if (bal <= 0) return []
+    const each = Math.floor(bal / count)
+    const remainder = bal - each * count
+    return Array.from({ length: count }, (_, idx) => ({
+      label: count === 1 ? 'Balance Due' : `Installment ${idx + 1}`,
+      due_date: addDaysISO(30 * (idx + 1)),
+      amount: idx === count - 1 ? each + remainder : each,
+      status: 'Pending',
+    }))
+  }
 
   useEffect(() => {
     fetchFees()
@@ -46,14 +70,26 @@ export function FeesPayment({ onNavigate }) {
     }
   }
 
-  // Open Collect Modal
-  const handleOpenCollect = (studentId = '') => {
+  // Open Collect / Schedule Modal
+  const handleOpenCollect = (studentId = '', scheduleOnly = false) => {
     const sId = studentId || ledgers[0]?.student_id || ''
     setCollectingStudentId(sId)
     const current = ledgers.find((l) => l.student_id === sId)
-    setPayAmount(current ? current.balance_due || 5000 : 5000)
+    const due = current ? Number(current.balance_due) || 0 : 0
+    const initialPay = scheduleOnly ? 0 : due
+    setPayAmount(initialPay)
     setPaymentMethod('UPI')
-    setPaymentNotes('Tuition installment payment')
+    setPaymentDate(new Date().toISOString().slice(0, 10))
+    setTransactionRef('')
+    setPaymentNotes(scheduleOnly ? 'Updated installment schedule' : 'Tuition installment payment')
+    setShowScheduler(true)
+
+    const remaining = Math.max(0, due - initialPay)
+    if (current?.fee_schedule?.length > 0 && scheduleOnly) {
+      setFeeSchedule(current.fee_schedule)
+    } else {
+      setFeeSchedule(buildSplitSchedule(remaining, 1))
+    }
     setShowCollectModal(true)
   }
 
@@ -62,7 +98,50 @@ export function FeesPayment({ onNavigate }) {
     setCollectingStudentId(sId)
     const current = ledgers.find((l) => l.student_id === sId)
     if (current) {
-      setPayAmount(current.balance_due || 5000)
+      const due = Number(current.balance_due) || 0
+      setPayAmount(due)
+      setFeeSchedule(current.fee_schedule?.length > 0 ? current.fee_schedule : [])
+    }
+  }
+
+  const handlePayAmountChange = (val) => {
+    const num = Math.max(0, Number(val) || 0)
+    setPayAmount(val)
+    const target = ledgers.find((l) => l.student_id === collectingStudentId)
+    if (target) {
+      const remaining = Math.max(0, (Number(target.balance_due) || 0) - num)
+      if (remaining <= 0) {
+        setFeeSchedule([])
+      } else if (feeSchedule.length <= 1) {
+        setFeeSchedule(buildSplitSchedule(remaining, 1))
+      }
+    }
+  }
+
+  const handleSaveScheduleOnly = async () => {
+    const targetStudent = ledgers.find((l) => l.student_id === collectingStudentId)
+    if (!targetStudent) return
+    setSavingSchedule(true)
+    try {
+      const res = await apiService.saveFeeSchedule({
+        student_id: collectingStudentId,
+        fee_schedule: feeSchedule,
+        due_date: feeSchedule[0]?.due_date || targetStudent.due_date,
+      })
+      const nextDue = res?.data?.due_date || feeSchedule[0]?.due_date || targetStudent.due_date
+      setLedgers((prev) =>
+        prev.map((l) =>
+          l.student_id === collectingStudentId
+            ? { ...l, due_date: nextDue, fee_schedule: feeSchedule }
+            : l
+        )
+      )
+      setShowCollectModal(false)
+      setSuccessToast(`Flexible fee schedule saved for ${targetStudent.student_name}!`)
+    } catch (err) {
+      alert(err?.response?.data?.message || err.message || 'Failed to save fee schedule.')
+    } finally {
+      setSavingSchedule(false)
     }
   }
 
@@ -72,18 +151,25 @@ export function FeesPayment({ onNavigate }) {
     const targetStudent = ledgers.find((l) => l.student_id === collectingStudentId)
     if (!targetStudent) return
 
-    const amount = Number(payAmount)
+    const amount = Number(payAmount) || 0
     if (amount <= 0) {
-      alert('Please enter a valid payment amount greater than zero.')
+      await handleSaveScheduleOnly()
       return
     }
+
+    const remainingAfter = Math.max(0, (Number(targetStudent.balance_due) || 0) - amount)
+    const scheduleToSave = remainingAfter > 0 ? feeSchedule : []
 
     try {
       const res = await apiService.collectFeePayment({
         student_id: collectingStudentId,
         amount,
         method: paymentMethod,
+        payment_date: paymentDate,
+        transaction_ref: transactionRef.trim(),
         notes: paymentNotes,
+        fee_schedule: scheduleToSave,
+        due_date: scheduleToSave[0]?.due_date || targetStudent.due_date,
       }).catch(() => null)
 
       let receiptObj = null
@@ -639,13 +725,23 @@ export function FeesPayment({ onNavigate }) {
                       </td>
                       <td className="px-3.5 py-3 text-right whitespace-nowrap">
                         {l.balance_due > 0 ? (
-                          <button
-                            type="button"
-                            onClick={() => handleOpenCollect(l.student_id)}
-                            className="px-3 py-1 rounded bg-light-primary text-light-on-primary hover:bg-light-primary-container font-label text-label-xs font-semibold transition-colors"
-                          >
-                            Collect
-                          </button>
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenCollect(l.student_id, true)}
+                              className="px-2.5 py-1 rounded border border-light-outline-variant text-light-on-surface hover:bg-light-surface-container-low font-label text-label-xs font-semibold transition-colors"
+                              title="Schedule or split due dates"
+                            >
+                              Schedule
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenCollect(l.student_id, false)}
+                              className="px-3 py-1 rounded bg-light-primary text-light-on-primary hover:bg-light-primary-container font-label text-label-xs font-semibold transition-colors"
+                            >
+                              Collect
+                            </button>
+                          </div>
                         ) : (
                           <button
                             type="button"
@@ -762,130 +858,354 @@ export function FeesPayment({ onNavigate }) {
         )}
       </div>
 
-      {/* COLLECT STUDENT PAYMENT MODAL */}
-      {showCollectModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-fadeIn">
-          <div className="bg-light-surface-container-lowest dark:bg-dark-surface-bright rounded-lg border border-light-outline-variant dark:border-dark-outline-variant shadow-xl max-w-xl w-full overflow-hidden">
-            <div className="px-6 py-4 bg-sidebar text-on-sidebar flex items-center justify-between border-b border-sidebar-surface">
-              <div className="flex items-center gap-2.5">
-                <span className="material-symbols-outlined text-[20px] text-light-primary">payments</span>
-                <h3 className="font-title text-title-md font-semibold text-white">
-                  Collect Student Payment
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowCollectModal(false)}
-                className="text-white/80 hover:text-white"
-              >
-                <span className="material-symbols-outlined text-[20px]">close</span>
-              </button>
-            </div>
+      {/* COLLECT STUDENT PAYMENT & FLEXIBLE SCHEDULER MODAL */}
+      {showCollectModal && selectedStudent && (() => {
+        const dueBefore = Number(selectedStudent.balance_due) || 0
+        const collectingNow = Math.max(0, Number(payAmount) || 0)
+        const remainingAfter = Math.max(0, dueBefore - collectingNow)
+        const scheduledTotal = feeSchedule.reduce((sum, item) => sum + (Number(item.amount) || 0), 0)
+        const scheduleDiff = remainingAfter - scheduledTotal
 
-            <form onSubmit={handleSubmitPayment} className="p-6 flex flex-col gap-4">
-              {/* Student Selection */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <label className="flex flex-col gap-1 sm:col-span-2">
-                  <span className="font-label text-label-sm font-medium">Select Student *</span>
-                  <select
-                    value={collectingStudentId}
-                    onChange={(e) => handleStudentSelectChange(e.target.value)}
-                    className="px-3 py-1.5 text-body-sm rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container focus:outline-none focus:ring-1 focus:ring-light-primary"
-                  >
-                    {ledgers.map((l) => (
-                      <option key={l.student_id} value={l.student_id}>
-                        {l.student_id} — {l.student_name} ({l.course}) • Due: ₹{l.balance_due.toLocaleString()}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <div className="p-2.5 rounded bg-light-surface-container-low dark:bg-dark-surface-container">
-                  <span className="font-label text-label-xs text-light-on-surface-variant block">Course</span>
-                  <span className="font-body text-body-sm font-semibold">{selectedStudent.course}</span>
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-fadeIn overflow-y-auto">
+            <div className="bg-light-surface-container-lowest dark:bg-dark-surface-bright rounded-lg border border-light-outline-variant dark:border-dark-outline-variant shadow-xl max-w-2xl w-full overflow-hidden my-auto max-h-[92vh] flex flex-col">
+              <div className="px-6 py-4 bg-sidebar text-on-sidebar flex items-center justify-between border-b border-sidebar-surface shrink-0">
+                <div className="flex items-center gap-2.5">
+                  <span className="material-symbols-outlined text-[20px] text-light-primary">payments</span>
+                  <h3 className="font-title text-title-md font-semibold text-white">
+                    Flexible Fee Collection &amp; Installment Scheduler
+                  </h3>
                 </div>
-                <div className="p-2.5 rounded bg-light-surface-container-low dark:bg-dark-surface-container">
-                  <span className="font-label text-label-xs text-light-on-surface-variant block">Assigned Batch</span>
-                  <span className="font-mono text-mono-sm font-semibold">{selectedStudent.batch}</span>
-                </div>
-              </div>
-
-              {/* Fee Information Breakdown Box */}
-              <div className="grid grid-cols-3 gap-2.5 p-3 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
-                <div>
-                  <span className="font-label text-label-xs text-light-on-surface-variant block">Total Course Fee</span>
-                  <span className="font-mono text-mono-sm font-bold">₹{selectedStudent.total_fee.toLocaleString()}</span>
-                </div>
-                <div>
-                  <span className="font-label text-label-xs text-light-on-surface-variant block">Previously Paid</span>
-                  <span className="font-mono text-mono-sm font-bold text-success">₹{selectedStudent.paid_amount.toLocaleString()}</span>
-                </div>
-                <div>
-                  <span className="font-label text-label-xs text-light-on-surface-variant block">Balance Remaining</span>
-                  <span className="font-mono text-mono-sm font-bold text-overdue">₹{selectedStudent.balance_due.toLocaleString()}</span>
-                </div>
-              </div>
-
-              {/* Payment Input Fields */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <label className="flex flex-col gap-1">
-                  <span className="font-label text-label-sm font-medium">Collect Now Amount (₹) *</span>
-                  <input
-                    type="number"
-                    min="1"
-                    max={selectedStudent.balance_due || 100000}
-                    required
-                    value={payAmount}
-                    onChange={(e) => setPayAmount(e.target.value)}
-                    className="px-3 py-1.5 text-body-sm font-mono font-bold rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container focus:outline-none focus:ring-1 focus:ring-light-primary"
-                  />
-                </label>
-
-                <label className="flex flex-col gap-1">
-                  <span className="font-label text-label-sm font-medium">Payment Method *</span>
-                  <select
-                    value={paymentMethod}
-                    onChange={(e) => setPaymentMethod(e.target.value)}
-                    className="px-3 py-1.5 text-body-sm rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container focus:outline-none focus:ring-1 focus:ring-light-primary"
-                  >
-                    <option value="UPI">UPI (GPay / PhonePe / Paytm)</option>
-                    <option value="Bank Transfer">Bank Transfer (NEFT / RTGS)</option>
-                    <option value="Card">Credit / Debit Card</option>
-                    <option value="Cash">Cash at Counter</option>
-                  </select>
-                </label>
-              </div>
-
-              <label className="flex flex-col gap-1">
-                <span className="font-label text-label-sm font-medium">Payment Note / Reference</span>
-                <input
-                  type="text"
-                  value={paymentNotes}
-                  onChange={(e) => setPaymentNotes(e.target.value)}
-                  placeholder="e.g. Installment 2 fee collection verified"
-                  className="px-3 py-1.5 text-body-sm rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container focus:outline-none focus:ring-1 focus:ring-light-primary"
-                />
-              </label>
-
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-light-outline-variant dark:border-dark-outline-variant mt-2">
                 <button
                   type="button"
                   onClick={() => setShowCollectModal(false)}
-                  className="px-3.5 py-1.5 rounded border border-light-outline-variant text-body-sm hover:bg-light-surface-container-low transition-colors"
+                  className="text-white/80 hover:text-white"
                 >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-1.5 rounded bg-light-primary hover:bg-light-primary-container text-light-on-primary font-semibold text-body-sm shadow-sm transition-colors"
-                >
-                  Confirm &amp; Generate Receipt
+                  <span className="material-symbols-outlined text-[20px]">close</span>
                 </button>
               </div>
-            </form>
+
+              <form onSubmit={handleSubmitPayment} className="p-5 flex flex-col gap-4 overflow-y-auto">
+                {/* Student Selection */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <label className="flex flex-col gap-1 sm:col-span-2">
+                    <span className="font-label text-label-sm font-medium">Select Student *</span>
+                    <select
+                      value={collectingStudentId}
+                      onChange={(e) => handleStudentSelectChange(e.target.value)}
+                      className="px-3 py-1.5 text-body-sm rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container"
+                    >
+                      {ledgers.map((l) => (
+                        <option key={l.student_id} value={l.student_id}>
+                          {l.student_id} — {l.student_name} ({l.course}) • Due: ₹{l.balance_due.toLocaleString()}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <div className="p-2.5 rounded bg-light-surface-container-low dark:bg-dark-surface-container">
+                    <span className="font-label text-label-xs text-light-on-surface-variant block">Course</span>
+                    <span className="font-body text-body-sm font-semibold">{selectedStudent.course}</span>
+                  </div>
+                  <div className="p-2.5 rounded bg-light-surface-container-low dark:bg-dark-surface-container">
+                    <span className="font-label text-label-xs text-light-on-surface-variant block">Assigned Batch</span>
+                    <span className="font-mono text-mono-sm font-semibold">{selectedStudent.batch}</span>
+                  </div>
+                </div>
+
+                {/* Live 4-Column Fee Breakdown */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 p-3 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
+                  <div>
+                    <span className="font-label text-label-xs text-light-on-surface-variant block">Total Course Fee</span>
+                    <span className="font-mono text-mono-sm font-bold">₹{selectedStudent.total_fee.toLocaleString()}</span>
+                  </div>
+                  <div>
+                    <span className="font-label text-label-xs text-light-on-surface-variant block">Already Paid</span>
+                    <span className="font-mono text-mono-sm font-bold text-success">₹{selectedStudent.paid_amount.toLocaleString()}</span>
+                  </div>
+                  <div>
+                    <span className="font-label text-label-xs text-light-on-surface-variant block">Collecting Now</span>
+                    <span className="font-mono text-mono-sm font-bold text-light-primary">₹{collectingNow.toLocaleString()}</span>
+                  </div>
+                  <div>
+                    <span className="font-label text-label-xs text-light-on-surface-variant block">New Balance Due</span>
+                    <span className={`font-mono text-mono-sm font-bold ${remainingAfter > 0 ? 'text-overdue' : 'text-success'}`}>
+                      ₹{remainingAfter.toLocaleString()}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Existing Scheduled Installments Quick-Pay */}
+                {Array.isArray(selectedStudent.fee_schedule) && selectedStudent.fee_schedule.length > 0 && (
+                  <div className="rounded-lg border border-light-outline-variant p-2.5 bg-sky-50/40">
+                    <div className="text-[11px] font-bold text-sky-900 mb-1.5">
+                      Scheduled Installments (Click to auto-fill amount)
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {selectedStudent.fee_schedule.map((inst, idx) => (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => handlePayAmountChange(inst.amount)}
+                          className="px-2.5 py-1 rounded-md border border-sky-200 bg-white text-[11px] font-semibold text-sky-900 hover:bg-sky-100"
+                        >
+                          {inst.label || `Installment ${idx + 1}`}: ₹{Number(inst.amount || 0).toLocaleString()} ({inst.due_date})
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Flexible Amount + Presets */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="flex flex-col gap-1">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="font-label text-label-sm font-medium">Collect Now Amount (₹)</span>
+                      <div className="flex items-center gap-1 text-[10px]">
+                        <button
+                          type="button"
+                          onClick={() => handlePayAmountChange(dueBefore)}
+                          className="px-1.5 py-0.5 rounded bg-light-primary/10 text-light-primary font-bold hover:bg-light-primary/20"
+                        >
+                          Full
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handlePayAmountChange(Math.round(dueBefore * 0.5))}
+                          className="px-1.5 py-0.5 rounded bg-light-surface-container-high font-semibold"
+                        >
+                          50%
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handlePayAmountChange(Math.round(dueBefore * 0.25))}
+                          className="px-1.5 py-0.5 rounded bg-light-surface-container-high font-semibold"
+                        >
+                          25%
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handlePayAmountChange(0)}
+                          className="px-1.5 py-0.5 rounded bg-light-surface-container-high font-semibold"
+                        >
+                          Zero
+                        </button>
+                      </div>
+                    </div>
+                    <input
+                      type="number"
+                      min="0"
+                      max={dueBefore || 1000000}
+                      value={payAmount}
+                      onChange={(e) => handlePayAmountChange(e.target.value)}
+                      className="px-3 py-1.5 text-body-sm font-mono font-bold rounded border border-light-outline-variant bg-light-surface-container-lowest"
+                    />
+                  </div>
+
+                  <label className="flex flex-col gap-1">
+                    <span className="font-label text-label-sm font-medium">Payment Method *</span>
+                    <select
+                      value={paymentMethod}
+                      onChange={(e) => setPaymentMethod(e.target.value)}
+                      className="px-3 py-1.5 text-body-sm rounded border border-light-outline-variant bg-light-surface-container-lowest"
+                    >
+                      <option value="UPI">UPI (GPay / PhonePe / Paytm)</option>
+                      <option value="Bank Transfer">Bank Transfer (NEFT / RTGS / IMPS)</option>
+                      <option value="Card">Credit / Debit Card</option>
+                      <option value="Cash">Cash at Counter</option>
+                      <option value="Cheque">Cheque / DD</option>
+                    </select>
+                  </label>
+
+                  <label className="flex flex-col gap-1">
+                    <span className="font-label text-label-sm font-medium">Payment Date</span>
+                    <input
+                      type="date"
+                      value={paymentDate}
+                      onChange={(e) => setPaymentDate(e.target.value)}
+                      className="px-3 py-1.5 text-body-sm rounded border border-light-outline-variant bg-light-surface-container-lowest"
+                    />
+                  </label>
+
+                  <label className="flex flex-col gap-1">
+                    <span className="font-label text-label-sm font-medium">Transaction Ref / Cheque No.</span>
+                    <input
+                      type="text"
+                      value={transactionRef}
+                      onChange={(e) => setTransactionRef(e.target.value)}
+                      placeholder="Optional UTR / Ref ID"
+                      className="px-3 py-1.5 text-body-sm rounded border border-light-outline-variant bg-light-surface-container-lowest"
+                    />
+                  </label>
+                </div>
+
+                <label className="flex flex-col gap-1">
+                  <span className="font-label text-label-sm font-medium">Payment Note / Remarks</span>
+                  <input
+                    type="text"
+                    value={paymentNotes}
+                    onChange={(e) => setPaymentNotes(e.target.value)}
+                    placeholder="e.g. Installment 2 fee collection verified"
+                    className="px-3 py-1.5 text-body-sm rounded border border-light-outline-variant bg-light-surface-container-lowest"
+                  />
+                </label>
+
+                {/* Flexible Remaining Balance Scheduler */}
+                {remainingAfter > 0 && (
+                  <div className="rounded-lg border border-light-outline-variant bg-light-surface-container-low/40 p-3 flex flex-col gap-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowScheduler((s) => !s)}
+                        className="flex items-center gap-1.5 text-xs font-bold text-light-on-surface"
+                      >
+                        <span className="material-symbols-outlined text-[18px] text-light-primary">
+                          event_repeat
+                        </span>
+                        Schedule Remaining Due (₹{remainingAfter.toLocaleString()})
+                        <span className="material-symbols-outlined text-[16px]">
+                          {showScheduler ? 'expand_less' : 'expand_more'}
+                        </span>
+                      </button>
+
+                      <div className="flex flex-wrap items-center gap-1 text-[10px]">
+                        {[1, 2, 3, 4].map((cnt) => (
+                          <button
+                            key={cnt}
+                            type="button"
+                            onClick={() => {
+                              setShowScheduler(true)
+                              setFeeSchedule(buildSplitSchedule(remainingAfter, cnt))
+                            }}
+                            className="px-2 py-0.5 rounded border border-light-outline-variant bg-white font-semibold hover:bg-light-surface-container-high"
+                          >
+                            {cnt === 1 ? 'Single Due' : `${cnt} Splits`}
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowScheduler(true)
+                            setFeeSchedule((prev) => [
+                              ...prev,
+                              {
+                                label: `Installment ${prev.length + 1}`,
+                                due_date: addDaysISO(30 * (prev.length + 1)),
+                                amount: Math.max(0, scheduleDiff),
+                                status: 'Pending',
+                              },
+                            ])
+                          }}
+                          className="px-2 py-0.5 rounded bg-light-primary/10 text-light-primary font-bold hover:bg-light-primary/20"
+                        >
+                          + Add Due Date
+                        </button>
+                      </div>
+                    </div>
+
+                    {showScheduler && (
+                      <>
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span>
+                            Scheduled Total: <strong className="font-mono">₹{scheduledTotal.toLocaleString()}</strong>
+                          </span>
+                          {scheduleDiff === 0 ? (
+                            <span className="text-emerald-700 font-bold flex items-center gap-1">
+                              <span className="material-symbols-outlined text-[14px]">check_circle</span>
+                              100% Reconciled
+                            </span>
+                          ) : (
+                            <span className="text-amber-700 font-bold">
+                              Unallocated: ₹{scheduleDiff.toLocaleString()}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex flex-col gap-1.5">
+                          {feeSchedule.map((item, idx) => (
+                            <div key={idx} className="grid grid-cols-12 gap-2 items-center">
+                              <input
+                                type="text"
+                                value={item.label || ''}
+                                onChange={(e) =>
+                                  setFeeSchedule((prev) =>
+                                    prev.map((row, i) => (i === idx ? { ...row, label: e.target.value } : row))
+                                  )
+                                }
+                                placeholder="Label"
+                                className="col-span-4 px-2 py-1 text-xs rounded border border-light-outline-variant bg-white"
+                              />
+                              <input
+                                type="date"
+                                value={item.due_date || ''}
+                                onChange={(e) =>
+                                  setFeeSchedule((prev) =>
+                                    prev.map((row, i) => (i === idx ? { ...row, due_date: e.target.value } : row))
+                                  )
+                                }
+                                className="col-span-4 px-2 py-1 text-xs rounded border border-light-outline-variant bg-white"
+                              />
+                              <input
+                                type="number"
+                                min="0"
+                                value={item.amount ?? 0}
+                                onChange={(e) =>
+                                  setFeeSchedule((prev) =>
+                                    prev.map((row, i) =>
+                                      i === idx ? { ...row, amount: Number(e.target.value) || 0 } : row
+                                    )
+                                  )
+                                }
+                                className="col-span-3 px-2 py-1 text-xs font-mono font-bold rounded border border-light-outline-variant bg-white"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setFeeSchedule((prev) => prev.filter((_, i) => i !== idx))}
+                                className="col-span-1 text-rose-600 hover:text-rose-800 flex justify-center"
+                                title="Remove installment"
+                              >
+                                <span className="material-symbols-outlined text-[16px]">delete</span>
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-light-outline-variant mt-1">
+                  <button
+                    type="button"
+                    onClick={() => setShowCollectModal(false)}
+                    className="px-3.5 py-1.5 rounded border border-light-outline-variant text-body-sm hover:bg-light-surface-container-low transition-colors"
+                  >
+                    Cancel
+                  </button>
+                  {remainingAfter > 0 && collectingNow === 0 && (
+                    <button
+                      type="button"
+                      disabled={savingSchedule}
+                      onClick={handleSaveScheduleOnly}
+                      className="px-4 py-1.5 rounded bg-light-primary hover:bg-light-primary-container text-light-on-primary font-semibold text-body-sm shadow-sm transition-colors disabled:opacity-50"
+                    >
+                      {savingSchedule ? 'Saving Schedule...' : 'Save Fee Schedule'}
+                    </button>
+                  )}
+                  {collectingNow > 0 && (
+                    <button
+                      type="submit"
+                      className="px-4 py-1.5 rounded bg-light-primary hover:bg-light-primary-container text-light-on-primary font-semibold text-body-sm shadow-sm transition-colors"
+                    >
+                      Collect ₹{collectingNow.toLocaleString()} &amp; Generate Receipt
+                    </button>
+                  )}
+                </div>
+              </form>
+            </div>
           </div>
-        </div>
-      )}
+        )
+      })()}
 
       {/* DIGITAL PAYMENT RECEIPT MODAL (From UI reference/payment_receipt) */}
       {viewingReceipt && (

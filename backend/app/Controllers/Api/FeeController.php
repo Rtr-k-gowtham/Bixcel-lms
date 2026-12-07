@@ -33,8 +33,27 @@ class FeeController extends BaseApiController
         $invoices = $invoiceModel->findAll();
         $payments = $paymentModel->orderBy('id', 'DESC')->findAll();
 
+        $db = \Config\Database::connect();
+        $enrScheduleMap = [];
+        if ($db->tableExists('student_enrollments')) {
+            foreach ($db->table('student_enrollments')->get()->getResultArray() as $enr) {
+                if (!empty($enr['fee_schedule'])) {
+                    $decoded = is_string($enr['fee_schedule']) ? json_decode($enr['fee_schedule'], true) : $enr['fee_schedule'];
+                    if (is_array($decoded)) {
+                        if (!empty($enr['student_code'])) $enrScheduleMap[$enr['student_code']] = $decoded;
+                        if (!empty($enr['student_id'])) $enrScheduleMap[(string) $enr['student_id']] = $decoded;
+                    }
+                }
+            }
+        }
+
         $ledgers = [];
         foreach ($invoices as $inv) {
+            $sched = !empty($inv['fee_schedule'])
+                ? (is_string($inv['fee_schedule']) ? json_decode($inv['fee_schedule'], true) : $inv['fee_schedule'])
+                : ($enrScheduleMap[$inv['student_code'] ?? ''] ?? ($enrScheduleMap[(string) ($inv['student_id'] ?? '')] ?? []));
+            if (!is_array($sched)) $sched = [];
+
             $ledgers[] = [
                 'id' => (int) $inv['id'],
                 'student_id' => $inv['student_code'],
@@ -45,6 +64,7 @@ class FeeController extends BaseApiController
                 'paid_amount' => (float) $inv['paid_amount'],
                 'balance_due' => (float) $inv['balance_amount'],
                 'due_date' => $inv['due_date'] ?? date('Y-m-d', strtotime('+30 days')),
+                'fee_schedule' => $sched,
                 'status' => $inv['status'] ?? 'Pending',
                 'email' => strtolower(str_replace(' ', '.', $inv['student_name'])) . '@student.bixcel.edu',
                 'phone' => '+1 (555) 000-0000',
@@ -183,17 +203,54 @@ class FeeController extends BaseApiController
         $newBalance = max(0, (float) $inv['total_amount'] - $newPaid);
         $newStatus = $newBalance <= 0 ? 'Paid' : 'Partial Payment';
 
-        $invoiceModel->update($inv['id'], [
+        $feeSchedule = is_array($input['fee_schedule'] ?? null) ? array_values($input['fee_schedule']) : null;
+        $nextDueDate = !empty($input['due_date']) ? trim((string) $input['due_date']) : ($inv['due_date'] ?? date('Y-m-d', strtotime('+30 days')));
+        if ($feeSchedule !== null && !empty($feeSchedule[0]['due_date'])) {
+            $pendingItem = null;
+            foreach ($feeSchedule as $item) {
+                if (($item['status'] ?? 'Pending') !== 'Paid' && !empty($item['due_date'])) {
+                    $pendingItem = $item;
+                    break;
+                }
+            }
+            if ($pendingItem) {
+                $nextDueDate = $pendingItem['due_date'];
+            }
+        }
+
+        $invUpdate = [
             'paid_amount' => $newPaid,
             'balance_amount' => $newBalance,
+            'due_date' => $nextDueDate,
             'status' => $newStatus,
             'updated_at' => date('Y-m-d H:i:s'),
-        ]);
+        ];
+        if ($feeSchedule !== null) {
+            $invUpdate['fee_schedule'] = json_encode($feeSchedule);
+        }
+
+        $invoiceModel->update($inv['id'], $invUpdate);
+
+        // Sync enrollment balance & schedule if present
+        $db = \Config\Database::connect();
+        if ($db->tableExists('student_enrollments') && !empty($inv['student_code'])) {
+            $enrUpdate = [
+                'paid_amount' => $newPaid,
+                'balance_amount' => $newBalance,
+                'due_date' => $nextDueDate,
+                'updated_at' => date('Y-m-d H:i:s'),
+            ];
+            if ($feeSchedule !== null) {
+                $enrUpdate['fee_schedule'] = json_encode($feeSchedule);
+            }
+            $db->table('student_enrollments')->where('student_code', $inv['student_code'])->update($enrUpdate);
+        }
 
         $paymentModel = new FeePaymentModel();
         $totalPayments = $paymentModel->countAllResults();
         $receiptNo = 'RCP-2026-0' . (450 + $totalPayments + 1);
-        $txnId = 'TXN-2026-' . rand(8850, 9999);
+        $txnId = !empty($input['transaction_ref']) ? trim((string) $input['transaction_ref']) : ('TXN-2026-' . rand(8850, 9999));
+        $paymentDate = !empty($input['payment_date']) ? trim((string) $input['payment_date']) : date('Y-m-d');
         $now = date('Y-m-d H:i:s');
 
         $paymentId = $paymentModel->insert([
@@ -205,7 +262,7 @@ class FeeController extends BaseApiController
             'payment_method' => $input['method'] ?? 'Bank Transfer',
             'transaction_ref' => $txnId,
             'notes' => $input['notes'] ?? 'Fee collection receipt.',
-            'payment_date' => date('Y-m-d'),
+            'payment_date' => $paymentDate,
             'created_at' => $now,
         ]);
 
@@ -217,13 +274,17 @@ class FeeController extends BaseApiController
             'student_name' => $inv['student_name'],
             'course' => $inv['track'],
             'batch' => $inv['batch_code'],
-            'payment_date' => $now,
+            'payment_date' => $paymentDate,
             'method' => $input['method'] ?? 'Bank Transfer',
             'amount' => $amount,
             'status' => 'Success',
             'notes' => $input['notes'] ?? 'Fee collection receipt.',
             'collected_by' => 'Finance Office',
         ];
+
+        $savedSched = $feeSchedule !== null
+            ? $feeSchedule
+            : (!empty($inv['fee_schedule']) ? json_decode((string) $inv['fee_schedule'], true) : []);
 
         return $this->respondCreated([
             'status' => 'success',
@@ -233,9 +294,13 @@ class FeeController extends BaseApiController
                     'id' => (int) $inv['id'],
                     'student_id' => $inv['student_code'],
                     'student_name' => $inv['student_name'],
+                    'course' => $inv['track'] ?? 'Full-Stack Web Development',
+                    'batch' => $inv['batch_code'] ?? 'BIX-2026-A',
                     'total_fee' => (float) $inv['total_amount'],
                     'paid_amount' => $newPaid,
                     'balance_due' => $newBalance,
+                    'due_date' => $nextDueDate,
+                    'fee_schedule' => is_array($savedSched) ? $savedSched : [],
                     'status' => $newStatus,
                 ],
                 'transaction' => $newTxn,
@@ -485,6 +550,54 @@ class FeeController extends BaseApiController
                 'amount' => (float) ($input['amount'] ?? 0),
                 'notes' => $input['notes'] ?? 'Promised payment commitment.',
                 'logged_at' => date('Y-m-d H:i:s'),
+            ],
+        ]);
+    }
+
+    /**
+     * Save or update flexible installment schedule for a student
+     */
+    public function saveSchedule()
+    {
+        $input = $this->getRequestData();
+        if (empty($input['student_id'])) {
+            return $this->failValidationErrors(['student_id' => 'Student ID is required.']);
+        }
+
+        $invoiceModel = new FeeInvoiceModel();
+        $inv = $invoiceModel->where('student_code', $input['student_id'])->orWhere('id', $input['student_id'])->first();
+        if (!$inv) {
+            return $this->failNotFound('Student fee ledger not found.');
+        }
+
+        $feeSchedule = is_array($input['fee_schedule'] ?? null) ? array_values($input['fee_schedule']) : [];
+        $nextDueDate = !empty($input['due_date']) ? trim((string) $input['due_date']) : ($inv['due_date'] ?? date('Y-m-d', strtotime('+30 days')));
+        if (!empty($feeSchedule[0]['due_date'])) {
+            $nextDueDate = $feeSchedule[0]['due_date'];
+        }
+
+        $invoiceModel->update($inv['id'], [
+            'fee_schedule' => json_encode($feeSchedule),
+            'due_date' => $nextDueDate,
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+
+        $db = \Config\Database::connect();
+        if ($db->tableExists('student_enrollments') && !empty($inv['student_code'])) {
+            $db->table('student_enrollments')->where('student_code', $inv['student_code'])->update([
+                'fee_schedule' => json_encode($feeSchedule),
+                'due_date' => $nextDueDate,
+                'updated_at' => date('Y-m-d H:i:s'),
+            ]);
+        }
+
+        return $this->respond([
+            'status' => 'success',
+            'message' => "Flexible fee schedule updated for {$inv['student_name']}.",
+            'data' => [
+                'student_id' => $inv['student_code'],
+                'due_date' => $nextDueDate,
+                'fee_schedule' => $feeSchedule,
             ],
         ]);
     }

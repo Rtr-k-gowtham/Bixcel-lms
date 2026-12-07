@@ -530,6 +530,10 @@ export const apiService = {
     const response = await apiClient.delete(`/attendance/${id}`)
     return response.data
   },
+  saveFeeSchedule: async (data) => {
+    const response = await apiClient.post('/fees/schedule', data)
+    return response.data
+  },
 }
 
 export default apiService
