@@ -19,6 +19,7 @@ export function FeesPayment({ onNavigate }) {
   // Collect Payment & Flexible Scheduler Modal State
   const [showCollectModal, setShowCollectModal] = useState(false)
   const [collectingStudentId, setCollectingStudentId] = useState('')
+  const [editableTotalFee, setEditableTotalFee] = useState(0)
   const [payAmount, setPayAmount] = useState(10000)
   const [paymentMethod, setPaymentMethod] = useState('UPI')
   const [paymentDate, setPaymentDate] = useState(() => new Date().toISOString().slice(0, 10))
@@ -75,8 +76,10 @@ export function FeesPayment({ onNavigate }) {
     const sId = studentId || ledgers[0]?.student_id || ''
     setCollectingStudentId(sId)
     const current = ledgers.find((l) => l.student_id === sId)
+    const totalFeeVal = current ? Number(current.total_fee) || 0 : 0
     const due = current ? Number(current.balance_due) || 0 : 0
     const initialPay = scheduleOnly ? 0 : due
+    setEditableTotalFee(totalFeeVal)
     setPayAmount(initialPay)
     setPaymentMethod('UPI')
     setPaymentDate(new Date().toISOString().slice(0, 10))
@@ -98,9 +101,26 @@ export function FeesPayment({ onNavigate }) {
     setCollectingStudentId(sId)
     const current = ledgers.find((l) => l.student_id === sId)
     if (current) {
+      const totalFeeVal = Number(current.total_fee) || 0
       const due = Number(current.balance_due) || 0
+      setEditableTotalFee(totalFeeVal)
       setPayAmount(due)
       setFeeSchedule(current.fee_schedule?.length > 0 ? current.fee_schedule : [])
+    }
+  }
+
+  const handleTotalFeeChange = (val) => {
+    setEditableTotalFee(val)
+    const target = ledgers.find((l) => l.student_id === collectingStudentId)
+    if (target) {
+      const newTotal = Math.max(0, Number(val) || 0)
+      const dueBefore = Math.max(0, newTotal - (Number(target.paid_amount) || 0))
+      const remaining = Math.max(0, dueBefore - (Number(payAmount) || 0))
+      if (remaining <= 0) {
+        setFeeSchedule([])
+      } else if (feeSchedule.length <= 1) {
+        setFeeSchedule(buildSplitSchedule(remaining, 1))
+      }
     }
   }
 
@@ -109,7 +129,9 @@ export function FeesPayment({ onNavigate }) {
     setPayAmount(val)
     const target = ledgers.find((l) => l.student_id === collectingStudentId)
     if (target) {
-      const remaining = Math.max(0, (Number(target.balance_due) || 0) - num)
+      const totalAmt = Math.max(0, Number(editableTotalFee) || 0)
+      const dueBefore = Math.max(0, totalAmt - (Number(target.paid_amount) || 0))
+      const remaining = Math.max(0, dueBefore - num)
       if (remaining <= 0) {
         setFeeSchedule([])
       } else if (feeSchedule.length <= 1) {
@@ -123,21 +145,25 @@ export function FeesPayment({ onNavigate }) {
     if (!targetStudent) return
     setSavingSchedule(true)
     try {
+      const totalAmt = Math.max(0, Number(editableTotalFee) || 0)
       const res = await apiService.saveFeeSchedule({
         student_id: collectingStudentId,
+        total_amount: totalAmt,
         fee_schedule: feeSchedule,
         due_date: feeSchedule[0]?.due_date || targetStudent.due_date,
       })
       const nextDue = res?.data?.due_date || feeSchedule[0]?.due_date || targetStudent.due_date
+      const nextBal = res?.data?.balance_due ?? Math.max(0, totalAmt - (Number(targetStudent.paid_amount) || 0))
+      const nextStatus = res?.data?.status || (nextBal <= 0 ? 'Paid' : 'Partial Payment')
       setLedgers((prev) =>
         prev.map((l) =>
           l.student_id === collectingStudentId
-            ? { ...l, due_date: nextDue, fee_schedule: feeSchedule }
+            ? { ...l, total_fee: totalAmt, balance_due: nextBal, status: nextStatus, due_date: nextDue, fee_schedule: feeSchedule }
             : l
         )
       )
       setShowCollectModal(false)
-      setSuccessToast(`Flexible fee schedule saved for ${targetStudent.student_name}!`)
+      setSuccessToast(`Flexible fee & schedule saved for ${targetStudent.student_name}!`)
     } catch (err) {
       alert(err?.response?.data?.message || err.message || 'Failed to save fee schedule.')
     } finally {
@@ -157,12 +183,15 @@ export function FeesPayment({ onNavigate }) {
       return
     }
 
-    const remainingAfter = Math.max(0, (Number(targetStudent.balance_due) || 0) - amount)
+    const totalAmt = Math.max(0, Number(editableTotalFee) || 0)
+    const dueBefore = Math.max(0, totalAmt - (Number(targetStudent.paid_amount) || 0))
+    const remainingAfter = Math.max(0, dueBefore - amount)
     const scheduleToSave = remainingAfter > 0 ? feeSchedule : []
 
     try {
       const res = await apiService.collectFeePayment({
         student_id: collectingStudentId,
+        total_amount: totalAmt,
         amount,
         method: paymentMethod,
         payment_date: paymentDate,
@@ -724,53 +753,52 @@ export function FeesPayment({ onNavigate }) {
                         </span>
                       </td>
                       <td className="px-3.5 py-3 text-right whitespace-nowrap">
-                        {l.balance_due > 0 ? (
-                          <div className="inline-flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => handleOpenCollect(l.student_id, true)}
-                              className="px-2.5 py-1 rounded border border-light-outline-variant text-light-on-surface hover:bg-light-surface-container-low font-label text-label-xs font-semibold transition-colors"
-                              title="Schedule or split due dates"
-                            >
-                              Schedule
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleOpenCollect(l.student_id, false)}
-                              className="px-3 py-1 rounded bg-light-primary text-light-on-primary hover:bg-light-primary-container font-label text-label-xs font-semibold transition-colors"
-                            >
-                              Collect
-                            </button>
-                          </div>
-                        ) : (
+                        <div className="inline-flex items-center gap-1.5">
                           <button
                             type="button"
-                            onClick={() => {
-                              const related = transactions.find((t) => t.student_id === l.student_id)
-                              if (related) {
-                                setViewingReceipt(related)
-                              } else {
-                                setViewingReceipt({
-                                  receipt_no: 'RCP-2026-0449',
-                                  txn_id: 'TXN-2026-8841',
-                                  student_id: l.student_id,
-                                  student_name: l.student_name,
-                                  course: l.course,
-                                  batch: l.batch,
-                                  payment_date: '2026-11-20',
-                                  method: 'Bank Transfer',
-                                  amount: l.total_fee,
-                                  total_fee: l.total_fee,
-                                  prev_paid: 0,
-                                  balance: 0,
-                                })
-                              }
-                            }}
-                            className="px-2.5 py-1 rounded border border-light-outline-variant font-label text-label-xs font-medium hover:bg-light-surface-container-low transition-colors"
+                            onClick={() => handleOpenCollect(l.student_id, true)}
+                            className="px-2.5 py-1 rounded border border-light-outline-variant text-light-on-surface hover:bg-light-surface-container-low font-label text-label-xs font-semibold transition-colors"
+                            title="Schedule or adjust total fee & due dates"
                           >
-                            Receipt
+                            Schedule
                           </button>
-                        )}
+                          <button
+                            type="button"
+                            onClick={() => handleOpenCollect(l.student_id, false)}
+                            className="px-3 py-1 rounded bg-light-primary text-light-on-primary hover:bg-light-primary-container font-label text-label-xs font-semibold transition-colors"
+                          >
+                            Collect
+                          </button>
+                          {l.balance_due <= 0 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const related = transactions.find((t) => t.student_id === l.student_id)
+                                if (related) {
+                                  setViewingReceipt(related)
+                                } else {
+                                  setViewingReceipt({
+                                    receipt_no: 'RCP-2026-0449',
+                                    txn_id: 'TXN-2026-8841',
+                                    student_id: l.student_id,
+                                    student_name: l.student_name,
+                                    course: l.course,
+                                    batch: l.batch,
+                                    payment_date: '2026-11-20',
+                                    method: 'Bank Transfer',
+                                    amount: l.total_fee,
+                                    total_fee: l.total_fee,
+                                    prev_paid: 0,
+                                    balance: 0,
+                                  })
+                                }
+                              }}
+                              className="px-2.5 py-1 rounded border border-light-outline-variant font-label text-label-xs font-medium hover:bg-light-surface-container-low transition-colors"
+                            >
+                              Receipt
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -860,9 +888,13 @@ export function FeesPayment({ onNavigate }) {
 
       {/* COLLECT STUDENT PAYMENT & FLEXIBLE SCHEDULER MODAL */}
       {showCollectModal && selectedStudent && (() => {
-        const dueBefore = Number(selectedStudent.balance_due) || 0
+        const totalToReceive = Math.max(0, Number(editableTotalFee) || 0)
+        const alreadyPaid = Number(selectedStudent.paid_amount) || 0
+        const dueBefore = Math.max(0, totalToReceive - alreadyPaid)
         const collectingNow = Math.max(0, Number(payAmount) || 0)
-        const remainingAfter = Math.max(0, dueBefore - collectingNow)
+        const newTotalPaid = alreadyPaid + collectingNow
+        const remainingAfter = Math.max(0, totalToReceive - newTotalPaid)
+        const excessAdvance = Math.max(0, newTotalPaid - totalToReceive)
         const scheduledTotal = feeSchedule.reduce((sum, item) => sum + (Number(item.amount) || 0), 0)
         const scheduleDiff = remainingAfter - scheduledTotal
 
@@ -913,24 +945,35 @@ export function FeesPayment({ onNavigate }) {
                   </div>
                 </div>
 
-                {/* Live 4-Column Fee Breakdown */}
+                {/* Live 4-Column Fee Breakdown (with Editable Total Amount to Receive) */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 p-3 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant">
                   <div>
-                    <span className="font-label text-label-xs text-light-on-surface-variant block">Total Course Fee</span>
-                    <span className="font-mono text-mono-sm font-bold">₹{selectedStudent.total_fee.toLocaleString()}</span>
+                    <span className="font-label text-label-xs text-light-on-surface-variant block mb-0.5">
+                      Total to Receive (₹)
+                    </span>
+                    <input
+                      type="number"
+                      min="0"
+                      value={editableTotalFee}
+                      onChange={(e) => handleTotalFeeChange(e.target.value)}
+                      className="w-full px-2 py-1 text-xs font-mono font-bold rounded border border-light-outline-variant bg-white"
+                      title="Edit total amount to receive from this student"
+                    />
                   </div>
                   <div>
                     <span className="font-label text-label-xs text-light-on-surface-variant block">Already Paid</span>
-                    <span className="font-mono text-mono-sm font-bold text-success">₹{selectedStudent.paid_amount.toLocaleString()}</span>
+                    <span className="font-mono text-mono-sm font-bold text-success">₹{alreadyPaid.toLocaleString()}</span>
                   </div>
                   <div>
                     <span className="font-label text-label-xs text-light-on-surface-variant block">Collecting Now</span>
                     <span className="font-mono text-mono-sm font-bold text-light-primary">₹{collectingNow.toLocaleString()}</span>
                   </div>
                   <div>
-                    <span className="font-label text-label-xs text-light-on-surface-variant block">New Balance Due</span>
-                    <span className={`font-mono text-mono-sm font-bold ${remainingAfter > 0 ? 'text-overdue' : 'text-success'}`}>
-                      ₹{remainingAfter.toLocaleString()}
+                    <span className="font-label text-label-xs text-light-on-surface-variant block">
+                      {excessAdvance > 0 ? 'Advance / Excess' : 'New Balance Due'}
+                    </span>
+                    <span className={`font-mono text-mono-sm font-bold ${excessAdvance > 0 ? 'text-sky-700' : remainingAfter > 0 ? 'text-overdue' : 'text-success'}`}>
+                      ₹{(excessAdvance > 0 ? excessAdvance : remainingAfter).toLocaleString()}
                     </span>
                   </div>
                 </div>
@@ -995,9 +1038,9 @@ export function FeesPayment({ onNavigate }) {
                     <input
                       type="number"
                       min="0"
-                      max={dueBefore || 1000000}
                       value={payAmount}
                       onChange={(e) => handlePayAmountChange(e.target.value)}
+                      placeholder="Enter any amount..."
                       className="px-3 py-1.5 text-body-sm font-mono font-bold rounded border border-light-outline-variant bg-light-surface-container-lowest"
                     />
                   </div>
@@ -1182,14 +1225,14 @@ export function FeesPayment({ onNavigate }) {
                   >
                     Cancel
                   </button>
-                  {remainingAfter > 0 && collectingNow === 0 && (
+                  {collectingNow === 0 && (
                     <button
                       type="button"
                       disabled={savingSchedule}
                       onClick={handleSaveScheduleOnly}
                       className="px-4 py-1.5 rounded bg-light-primary hover:bg-light-primary-container text-light-on-primary font-semibold text-body-sm shadow-sm transition-colors disabled:opacity-50"
                     >
-                      {savingSchedule ? 'Saving Schedule...' : 'Save Fee Schedule'}
+                      {savingSchedule ? 'Saving...' : 'Save Total Fee & Schedule'}
                     </button>
                   )}
                   {collectingNow > 0 && (

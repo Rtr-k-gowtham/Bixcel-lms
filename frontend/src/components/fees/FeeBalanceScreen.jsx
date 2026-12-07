@@ -1905,7 +1905,6 @@ export function FeeBalanceScreen({ onNavigate }) {
                   type="number"
                   required
                   min="1"
-                  max={Number(collectTarget.balance_due) || 9999999}
                   value={collectAmount}
                   onChange={(e) => setCollectAmount(e.target.value)}
                   className="w-full px-3 py-1.5 rounded font-mono text-[14px] bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:ring-1 focus:ring-light-primary"

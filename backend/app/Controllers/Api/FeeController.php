@@ -199,8 +199,12 @@ class FeeController extends BaseApiController
             return $this->failNotFound('Student fee ledger not found.');
         }
 
+        $totalAmount = (array_key_exists('total_amount', $input) && is_numeric($input['total_amount']) && (float) $input['total_amount'] >= 0)
+            ? (float) $input['total_amount']
+            : (float) $inv['total_amount'];
+
         $newPaid = (float) $inv['paid_amount'] + $amount;
-        $newBalance = max(0, (float) $inv['total_amount'] - $newPaid);
+        $newBalance = max(0, $totalAmount - $newPaid);
         $newStatus = $newBalance <= 0 ? 'Paid' : 'Partial Payment';
 
         $feeSchedule = is_array($input['fee_schedule'] ?? null) ? array_values($input['fee_schedule']) : null;
@@ -219,6 +223,7 @@ class FeeController extends BaseApiController
         }
 
         $invUpdate = [
+            'total_amount' => $totalAmount,
             'paid_amount' => $newPaid,
             'balance_amount' => $newBalance,
             'due_date' => $nextDueDate,
@@ -235,6 +240,7 @@ class FeeController extends BaseApiController
         $db = \Config\Database::connect();
         if ($db->tableExists('student_enrollments') && !empty($inv['student_code'])) {
             $enrUpdate = [
+                'tuition_fee' => $totalAmount,
                 'paid_amount' => $newPaid,
                 'balance_amount' => $newBalance,
                 'due_date' => $nextDueDate,
@@ -296,7 +302,7 @@ class FeeController extends BaseApiController
                     'student_name' => $inv['student_name'],
                     'course' => $inv['track'] ?? 'Full-Stack Web Development',
                     'batch' => $inv['batch_code'] ?? 'BIX-2026-A',
-                    'total_fee' => (float) $inv['total_amount'],
+                    'total_fee' => $totalAmount,
                     'paid_amount' => $newPaid,
                     'balance_due' => $newBalance,
                     'due_date' => $nextDueDate,
@@ -570,6 +576,12 @@ class FeeController extends BaseApiController
             return $this->failNotFound('Student fee ledger not found.');
         }
 
+        $totalAmount = (array_key_exists('total_amount', $input) && is_numeric($input['total_amount']) && (float) $input['total_amount'] >= 0)
+            ? (float) $input['total_amount']
+            : (float) $inv['total_amount'];
+        $newBalance = max(0, $totalAmount - (float) $inv['paid_amount']);
+        $newStatus = $newBalance <= 0 ? 'Paid' : 'Partial Payment';
+
         $feeSchedule = is_array($input['fee_schedule'] ?? null) ? array_values($input['fee_schedule']) : [];
         $nextDueDate = !empty($input['due_date']) ? trim((string) $input['due_date']) : ($inv['due_date'] ?? date('Y-m-d', strtotime('+30 days')));
         if (!empty($feeSchedule[0]['due_date'])) {
@@ -577,6 +589,9 @@ class FeeController extends BaseApiController
         }
 
         $invoiceModel->update($inv['id'], [
+            'total_amount' => $totalAmount,
+            'balance_amount' => $newBalance,
+            'status' => $newStatus,
             'fee_schedule' => json_encode($feeSchedule),
             'due_date' => $nextDueDate,
             'updated_at' => date('Y-m-d H:i:s'),
@@ -585,6 +600,8 @@ class FeeController extends BaseApiController
         $db = \Config\Database::connect();
         if ($db->tableExists('student_enrollments') && !empty($inv['student_code'])) {
             $db->table('student_enrollments')->where('student_code', $inv['student_code'])->update([
+                'tuition_fee' => $totalAmount,
+                'balance_amount' => $newBalance,
                 'fee_schedule' => json_encode($feeSchedule),
                 'due_date' => $nextDueDate,
                 'updated_at' => date('Y-m-d H:i:s'),
@@ -596,6 +613,9 @@ class FeeController extends BaseApiController
             'message' => "Flexible fee schedule updated for {$inv['student_name']}.",
             'data' => [
                 'student_id' => $inv['student_code'],
+                'total_fee' => $totalAmount,
+                'balance_due' => $newBalance,
+                'status' => $newStatus,
                 'due_date' => $nextDueDate,
                 'fee_schedule' => $feeSchedule,
             ],
