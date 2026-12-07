@@ -1,7 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react'
+import * as XLSX from 'xlsx'
+import { jsPDF } from 'jspdf'
+import autoTable from 'jspdf-autotable'
 import { apiService } from '../../services/api'
 
 const todayISO = () => new Date().toISOString().slice(0, 10)
+const currentMonthYYYYMM = () => new Date().toISOString().slice(0, 7)
 
 const nowHHMM = () => {
   const d = new Date()
@@ -74,6 +78,12 @@ export default function AttendanceLedger({ currentUser }) {
   const [ledgerStatus, setLedgerStatus] = useState('all')
   const [ledgerSearch, setLedgerSearch] = useState('')
 
+  // Tab 3: Student-wise Calendar state
+  const [calStudentId, setCalStudentId] = useState('')
+  const [calMonth, setCalMonth] = useState(currentMonthYYYYMM())
+  const [calRecords, setCalRecords] = useState([])
+  const [loadingCal, setLoadingCal] = useState(false)
+
   // Inline Edit Modal state for Ledger
   const [editingRow, setEditingRow] = useState(null)
   const [savingEdit, setSavingEdit] = useState(false)
@@ -102,6 +112,9 @@ export default function AttendanceLedger({ currentUser }) {
       })
       const rows = Array.isArray(res?.data) ? res.data : []
       setRoster(rows)
+      if (!calStudentId && rows.length > 0) {
+        setCalStudentId(String(rows[0].student_id))
+      }
     } catch (err) {
       setErrorBanner(err?.response?.data?.message || 'Failed to load student roster.')
     } finally {
@@ -129,6 +142,30 @@ export default function AttendanceLedger({ currentUser }) {
     }
   }
 
+  const fetchStudentCalendar = async () => {
+    if (!calStudentId || !calMonth) {
+      setCalRecords([])
+      return
+    }
+    setLoadingCal(true)
+    try {
+      const [yr, mo] = calMonth.split('-').map(Number)
+      const lastDay = new Date(yr, mo, 0).getDate()
+      const fromDate = `${calMonth}-01`
+      const toDate = `${calMonth}-${String(lastDay).padStart(2, '0')}`
+      const res = await apiService.getAttendance({
+        student_id: calStudentId,
+        from_date: fromDate,
+        to_date: toDate,
+      })
+      setCalRecords(Array.isArray(res?.data) ? res.data : [])
+    } catch {
+      setCalRecords([])
+    } finally {
+      setLoadingCal(false)
+    }
+  }
+
   useEffect(() => {
     fetchRoster()
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -138,6 +175,11 @@ export default function AttendanceLedger({ currentUser }) {
     fetchLedger()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ledgerFromDate, ledgerToDate, ledgerBatch, ledgerStatus])
+
+  useEffect(() => {
+    fetchStudentCalendar()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [calStudentId, calMonth])
 
   const filteredRoster = useMemo(() => {
     const q = rosterSearch.trim().toLowerCase()
@@ -364,6 +406,128 @@ export default function AttendanceLedger({ currentUser }) {
     URL.revokeObjectURL(url)
   }
 
+  const exportToExcel = (rows, filename, sheetName = 'Attendance') => {
+    const data = rows.map((r, i) => ({
+      '#': i + 1,
+      Date: r.date || '',
+      'Student Code': r.student_code || '',
+      'Student Name': r.full_name || '',
+      Batch: r.batch_code || r.student_batch || '',
+      Session: r.session_title || 'Daily Session',
+      Type: r.type || 'Lecture',
+      Status: r.status || '',
+      'In Time': r.in_time || '--',
+      'Out Time': r.out_time || '--',
+      Duration: formatDuration(r.duration_minutes),
+      'Marked By': r.marked_by || 'System',
+      Remarks: r.remarks || '',
+    }))
+    const ws = XLSX.utils.json_to_sheet(data)
+    ws['!cols'] = [
+      { wch: 5 },
+      { wch: 12 },
+      { wch: 15 },
+      { wch: 22 },
+      { wch: 14 },
+      { wch: 20 },
+      { wch: 12 },
+      { wch: 12 },
+      { wch: 10 },
+      { wch: 10 },
+      { wch: 11 },
+      { wch: 16 },
+      { wch: 24 },
+    ]
+    const wb = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(wb, ws, sheetName)
+    XLSX.writeFile(wb, filename)
+  }
+
+  const exportToPdf = ({ title, subtitle, summaryLine, rows, filename }) => {
+    const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' })
+    doc.setFontSize(15)
+    doc.setTextColor(15, 23, 42)
+    doc.text(title, 40, 40)
+    doc.setFontSize(9.5)
+    doc.setTextColor(71, 85, 105)
+    doc.text(subtitle, 40, 56)
+    if (summaryLine) {
+      doc.setFontSize(9.5)
+      doc.setTextColor(0, 55, 176)
+      doc.text(summaryLine, 40, 72)
+    }
+    autoTable(doc, {
+      startY: summaryLine ? 86 : 70,
+      head: [['#', 'Date', 'Code', 'Student', 'Batch', 'Session', 'Status', 'In Time', 'Out Time', 'Duration', 'Remarks']],
+      body: rows.map((r, i) => [
+        i + 1,
+        r.date || '',
+        r.student_code || '',
+        r.full_name || '',
+        r.batch_code || r.student_batch || '--',
+        r.session_title || 'Daily Session',
+        r.status || '',
+        r.in_time || '--',
+        r.out_time || '--',
+        formatDuration(r.duration_minutes),
+        r.remarks || '--',
+      ]),
+      styles: { fontSize: 8, cellPadding: 4 },
+      headStyles: { fillColor: [0, 55, 176], textColor: 255, fontStyle: 'bold' },
+      alternateRowStyles: { fillColor: [248, 250, 252] },
+    })
+    doc.save(filename)
+  }
+
+  const selectedCalendarStudent = useMemo(
+    () => roster.find((s) => String(s.student_id) === String(calStudentId)) || null,
+    [roster, calStudentId]
+  )
+
+  const calByDate = useMemo(() => {
+    const map = {}
+    calRecords.forEach((r) => {
+      if (r.date && !map[r.date]) map[r.date] = r
+    })
+    return map
+  }, [calRecords])
+
+  const calSummary = useMemo(() => {
+    let present = 0
+    let lateOrHalf = 0
+    let absentOrExcused = 0
+    let totalMins = 0
+    calRecords.forEach((r) => {
+      totalMins += Number(r.duration_minutes) || 0
+      if (r.status === 'Present') present++
+      else if (r.status === 'Late' || r.status === 'Half Day') lateOrHalf++
+      else absentOrExcused++
+    })
+    const total = calRecords.length
+    const rate = total > 0 ? Math.round(((present + lateOrHalf) / total) * 100) : 0
+    return { total, present, lateOrHalf, absentOrExcused, totalMins, rate }
+  }, [calRecords])
+
+  const calendarCells = useMemo(() => {
+    if (!calMonth) return []
+    const [yr, mo] = calMonth.split('-').map(Number)
+    const firstDow = new Date(yr, mo - 1, 1).getDay()
+    const daysInMonth = new Date(yr, mo, 0).getDate()
+    const cells = []
+    for (let i = 0; i < firstDow; i++) cells.push({ empty: true, key: `e-${i}` })
+    for (let d = 1; d <= daysInMonth; d++) {
+      const dateStr = `${calMonth}-${String(d).padStart(2, '0')}`
+      cells.push({ empty: false, day: d, dateStr, record: calByDate[dateStr] || null, key: dateStr })
+    }
+    return cells
+  }, [calMonth, calByDate])
+
+  const shiftCalMonth = (delta) => {
+    const [yr, mo] = calMonth.split('-').map(Number)
+    const dt = new Date(yr, mo - 1 + delta, 1)
+    setCalMonth(`${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`)
+  }
+
   return (
     <div className="flex flex-col gap-4">
       {/* Toast & Error */}
@@ -425,6 +589,21 @@ export default function AttendanceLedger({ currentUser }) {
             <span className="material-symbols-outlined text-[16px]">receipt_long</span>
             Attendance Ledger ({ledgerSummary.total})
           </button>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('calendar')
+              fetchStudentCalendar()
+            }}
+            className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-all ${
+              activeTab === 'calendar'
+                ? 'bg-light-primary text-white shadow-xs'
+                : 'text-light-on-surface-variant hover:text-light-on-surface'
+            }`}
+          >
+            <span className="material-symbols-outlined text-[16px]">calendar_month</span>
+            Student Calendar
+          </button>
         </div>
       </div>
 
@@ -432,20 +611,36 @@ export default function AttendanceLedger({ currentUser }) {
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="rounded-xl border border-light-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface p-3.5">
           <div className="text-[11px] font-semibold text-light-on-surface-variant">
-            {activeTab === 'mark' ? 'Roster Students' : 'Total Ledger Entries'}
+            {activeTab === 'mark'
+              ? 'Roster Students'
+              : activeTab === 'calendar'
+                ? 'Sessions Logged (Month)'
+                : 'Total Ledger Entries'}
           </div>
           <div className="text-xl font-bold text-light-on-surface mt-1 tabular-nums">
-            {activeTab === 'mark' ? rosterKpis.total : ledgerSummary.total}
+            {activeTab === 'mark'
+              ? rosterKpis.total
+              : activeTab === 'calendar'
+                ? calSummary.total
+                : ledgerSummary.total}
           </div>
           <div className="text-[10px] text-light-on-surface-variant mt-0.5">
-            {activeTab === 'mark' ? `${rosterKpis.markedCount} already saved for ${markDate}` : 'Filtered records'}
+            {activeTab === 'mark'
+              ? `${rosterKpis.markedCount} already saved for ${markDate}`
+              : activeTab === 'calendar'
+                ? `Total Time: ${formatDuration(calSummary.totalMins)}`
+                : 'Filtered records'}
           </div>
         </div>
 
         <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-3.5">
           <div className="text-[11px] font-semibold text-emerald-800">Present</div>
           <div className="text-xl font-bold text-emerald-700 mt-1 tabular-nums">
-            {activeTab === 'mark' ? rosterKpis.present : ledgerSummary.present}
+            {activeTab === 'mark'
+              ? rosterKpis.present
+              : activeTab === 'calendar'
+                ? calSummary.present
+                : ledgerSummary.present}
           </div>
           <div className="text-[10px] text-emerald-700 mt-0.5">On-time check-ins</div>
         </div>
@@ -453,7 +648,11 @@ export default function AttendanceLedger({ currentUser }) {
         <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-3.5">
           <div className="text-[11px] font-semibold text-amber-800">Late / Half Day</div>
           <div className="text-xl font-bold text-amber-700 mt-1 tabular-nums">
-            {activeTab === 'mark' ? rosterKpis.lateOrHalf : ledgerSummary.late + ledgerSummary.half_day}
+            {activeTab === 'mark'
+              ? rosterKpis.lateOrHalf
+              : activeTab === 'calendar'
+                ? calSummary.lateOrHalf
+                : ledgerSummary.late + ledgerSummary.half_day}
           </div>
           <div className="text-[10px] text-amber-700 mt-0.5">Partial or delayed</div>
         </div>
@@ -461,10 +660,20 @@ export default function AttendanceLedger({ currentUser }) {
         <div className="rounded-xl border border-rose-200 bg-rose-50/40 p-3.5">
           <div className="text-[11px] font-semibold text-rose-800">Absent / Excused</div>
           <div className="text-xl font-bold text-rose-700 mt-1 tabular-nums">
-            {activeTab === 'mark' ? rosterKpis.absentOrExcused : ledgerSummary.absent + ledgerSummary.excused}
+            {activeTab === 'mark'
+              ? rosterKpis.absentOrExcused
+              : activeTab === 'calendar'
+                ? calSummary.absentOrExcused
+                : ledgerSummary.absent + ledgerSummary.excused}
           </div>
           <div className="text-[10px] text-rose-700 mt-0.5">
-            Rate: {activeTab === 'mark' ? rosterKpis.rate : ledgerSummary.attendance_rate}%
+            Rate:{' '}
+            {activeTab === 'mark'
+              ? rosterKpis.rate
+              : activeTab === 'calendar'
+                ? calSummary.rate
+                : ledgerSummary.attendance_rate}
+            %
           </div>
         </div>
       </div>
@@ -838,15 +1047,43 @@ export default function AttendanceLedger({ currentUser }) {
                   </button>
                 </div>
               </div>
-              <div className="flex gap-2 justify-end">
+              <div className="flex flex-wrap gap-1.5 justify-end">
+                <button
+                  type="button"
+                  onClick={() =>
+                    exportToExcel(ledgerRows, `attendance-ledger-${todayISO()}.xlsx`, 'Attendance Ledger')
+                  }
+                  disabled={ledgerRows.length === 0}
+                  className="px-2.5 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-800 text-xs font-semibold hover:bg-emerald-100 disabled:opacity-50 flex items-center gap-1"
+                >
+                  <span className="material-symbols-outlined text-[15px]">table_view</span>
+                  Excel
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    exportToPdf({
+                      title: 'Bixcel LMS — Attendance Ledger Report',
+                      subtitle: `Generated on ${todayISO()} • Filter: ${ledgerFromDate || 'All'} to ${ledgerToDate || 'All'} • Batch: ${ledgerBatch}`,
+                      summaryLine: `Total: ${ledgerSummary.total}   |   Present: ${ledgerSummary.present}   |   Late/Half: ${ledgerSummary.late + ledgerSummary.half_day}   |   Absent/Excused: ${ledgerSummary.absent + ledgerSummary.excused}   |   Rate: ${ledgerSummary.attendance_rate}%`,
+                      rows: ledgerRows,
+                      filename: `attendance-ledger-${todayISO()}.pdf`,
+                    })
+                  }
+                  disabled={ledgerRows.length === 0}
+                  className="px-2.5 py-1.5 rounded-lg border border-rose-300 bg-rose-50 text-rose-800 text-xs font-semibold hover:bg-rose-100 disabled:opacity-50 flex items-center gap-1"
+                >
+                  <span className="material-symbols-outlined text-[15px]">picture_as_pdf</span>
+                  PDF
+                </button>
                 <button
                   type="button"
                   onClick={handleExportCsv}
                   disabled={ledgerRows.length === 0}
-                  className="px-3 py-1.5 rounded-lg border border-light-outline-variant bg-white text-xs font-semibold hover:bg-light-surface-container-high disabled:opacity-50 flex items-center gap-1"
+                  className="px-2.5 py-1.5 rounded-lg border border-light-outline-variant bg-white text-xs font-semibold hover:bg-light-surface-container-high disabled:opacity-50 flex items-center gap-1"
                 >
-                  <span className="material-symbols-outlined text-[16px]">download</span>
-                  Export CSV
+                  <span className="material-symbols-outlined text-[15px]">download</span>
+                  CSV
                 </button>
               </div>
             </div>
@@ -941,6 +1178,196 @@ export default function AttendanceLedger({ currentUser }) {
                 )}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: STUDENT-WISE ATTENDANCE CALENDAR */}
+      {activeTab === 'calendar' && (
+        <div className="rounded-xl border border-light-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface overflow-hidden">
+          <div className="p-4 border-b border-light-outline-variant bg-light-surface-container-low/40 flex flex-wrap items-end justify-between gap-3">
+            <div className="flex flex-wrap items-end gap-3 flex-1">
+              <div className="min-w-[240px] flex-1 max-w-sm">
+                <label className="block text-[11px] font-semibold mb-1">Select Student</label>
+                <select
+                  value={calStudentId}
+                  onChange={(e) => setCalStudentId(e.target.value)}
+                  className="w-full px-3 py-1.5 text-xs border border-light-outline-variant bg-white dark:bg-dark-surface font-semibold"
+                >
+                  <option value="">-- Choose Student --</option>
+                  {roster.map((s) => (
+                    <option key={s.student_id} value={s.student_id}>
+                      [{s.student_code}] {s.full_name} {s.batch_code ? `• ${s.batch_code}` : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold mb-1">Month</label>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => shiftCalMonth(-1)}
+                    className="px-2 py-1.5 rounded-lg border border-light-outline-variant bg-white hover:bg-light-surface-container-high text-xs"
+                    title="Previous Month"
+                  >
+                    <span className="material-symbols-outlined text-[16px] align-middle">chevron_left</span>
+                  </button>
+                  <input
+                    type="month"
+                    value={calMonth}
+                    onChange={(e) => setCalMonth(e.target.value)}
+                    className="px-3 py-1.5 text-xs rounded-lg border border-light-outline-variant bg-white dark:bg-dark-surface font-semibold"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => shiftCalMonth(1)}
+                    className="px-2 py-1.5 rounded-lg border border-light-outline-variant bg-white hover:bg-light-surface-container-high text-xs"
+                    title="Next Month"
+                  >
+                    <span className="material-symbols-outlined text-[16px] align-middle">chevron_right</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={calRecords.length === 0}
+                onClick={() =>
+                  exportToExcel(
+                    calRecords,
+                    `attendance-${selectedCalendarStudent?.student_code || 'student'}-${calMonth}.xlsx`,
+                    'Student Attendance'
+                  )
+                }
+                className="px-3 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-800 text-xs font-semibold hover:bg-emerald-100 disabled:opacity-50 flex items-center gap-1.5"
+              >
+                <span className="material-symbols-outlined text-[16px]">table_view</span>
+                Download Excel
+              </button>
+              <button
+                type="button"
+                disabled={calRecords.length === 0}
+                onClick={() =>
+                  exportToPdf({
+                    title: `Student Attendance Report — ${selectedCalendarStudent?.full_name || 'Student'} (${selectedCalendarStudent?.student_code || ''})`,
+                    subtitle: `Month: ${calMonth} • Batch: ${selectedCalendarStudent?.batch_code || '--'} • Track: ${selectedCalendarStudent?.track || 'General'}`,
+                    summaryLine: `Sessions: ${calSummary.total}   |   Present: ${calSummary.present}   |   Late/Half: ${calSummary.lateOrHalf}   |   Absent/Excused: ${calSummary.absentOrExcused}   |   Total Time: ${formatDuration(calSummary.totalMins)}   |   Rate: ${calSummary.rate}%`,
+                    rows: calRecords,
+                    filename: `attendance-${selectedCalendarStudent?.student_code || 'student'}-${calMonth}.pdf`,
+                  })
+                }
+                className="px-3 py-1.5 rounded-lg border border-rose-300 bg-rose-50 text-rose-800 text-xs font-semibold hover:bg-rose-100 disabled:opacity-50 flex items-center gap-1.5"
+              >
+                <span className="material-symbols-outlined text-[16px]">picture_as_pdf</span>
+                Download PDF
+              </button>
+            </div>
+          </div>
+
+          {/* Calendar Legend */}
+          <div className="px-4 py-2.5 border-b border-light-outline-variant/60 flex flex-wrap items-center justify-between gap-2 text-[11px] bg-white dark:bg-dark-surface">
+            <div className="font-semibold text-light-on-surface">
+              {selectedCalendarStudent
+                ? `${selectedCalendarStudent.full_name} (${selectedCalendarStudent.student_code})`
+                : 'Select a student to view monthly attendance'}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {STATUS_OPTIONS.map((s) => (
+                <span key={s.value} className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${s.badgeCls}`}>
+                  {s.label}
+                </span>
+              ))}
+              <span className="text-[10px] text-light-on-surface-variant ml-1">
+                (Click any day to edit or mark)
+              </span>
+            </div>
+          </div>
+
+          {/* 7-Column Calendar Grid */}
+          <div className="p-4">
+            {loadingCal ? (
+              <div className="py-12 text-center text-xs text-light-on-surface-variant">
+                Loading student calendar...
+              </div>
+            ) : (
+              <div className="grid grid-cols-7 gap-2">
+                {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((dow) => (
+                  <div
+                    key={dow}
+                    className="text-center text-[11px] font-bold uppercase tracking-wider text-light-on-surface-variant py-1.5 border-b border-light-outline-variant"
+                  >
+                    {dow}
+                  </div>
+                ))}
+
+                {calendarCells.map((cell) => {
+                  if (cell.empty) {
+                    return <div key={cell.key} className="min-h-[86px] rounded-lg bg-light-surface-container-low/25" />
+                  }
+                  const rec = cell.record
+                  const isToday = cell.dateStr === todayISO()
+                  return (
+                    <button
+                      key={cell.key}
+                      type="button"
+                      onClick={() => {
+                        if (rec) {
+                          setEditingRow({ ...rec })
+                        } else {
+                          setMarkDate(cell.dateStr)
+                          setActiveTab('mark')
+                        }
+                      }}
+                      className={`min-h-[86px] rounded-lg border p-2 text-left flex flex-col justify-between transition-all hover:shadow-xs ${
+                        rec
+                          ? getStatusBadgeCls(rec.status)
+                          : isToday
+                            ? 'border-light-primary bg-light-primary/5'
+                            : 'border-light-outline-variant/70 bg-white dark:bg-dark-surface hover:bg-light-surface-container-low/40'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between w-full">
+                        <span
+                          className={`text-xs font-bold tabular-nums ${
+                            isToday ? 'text-light-primary underline' : ''
+                          }`}
+                        >
+                          {cell.day}
+                        </span>
+                        {rec && (
+                          <span className="text-[9px] font-extrabold uppercase tracking-wide">
+                            {rec.status}
+                          </span>
+                        )}
+                      </div>
+
+                      {rec ? (
+                        <div className="mt-1 space-y-0.5">
+                          {(rec.in_time || rec.out_time) && (
+                            <div className="text-[10px] font-mono font-semibold leading-tight">
+                              {rec.in_time || '--'} – {rec.out_time || '--'}
+                            </div>
+                          )}
+                          {Number(rec.duration_minutes) > 0 && (
+                            <div className="text-[9px] font-mono opacity-80">
+                              {formatDuration(rec.duration_minutes)}
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="text-[10px] text-light-on-surface-variant/60 mt-auto">
+                          Not marked
+                        </div>
+                      )}
+                    </button>
+                  )
+                })}
+              </div>
+            )}
           </div>
         </div>
       )}
