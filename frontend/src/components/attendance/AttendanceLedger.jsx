@@ -599,36 +599,43 @@ export default function AttendanceLedger({ currentUser }) {
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-light-outline-variant bg-light-surface-container-low/60 text-[11px] font-bold text-light-on-surface-variant uppercase">
+                <tr className="border-b border-light-outline-variant bg-light-surface-container-low text-[11px] font-bold text-light-on-surface-variant uppercase tracking-wider divide-x divide-light-outline-variant/50">
+                  <th className="px-3 py-2.5 w-10 text-center">#</th>
                   <th className="px-3.5 py-2.5">Student</th>
                   <th className="px-3 py-2.5">Batch / Course</th>
-                  <th className="px-3 py-2.5">Status</th>
-                  <th className="px-3 py-2.5">In Time</th>
-                  <th className="px-3 py-2.5">Out Time</th>
-                  <th className="px-3 py-2.5">Duration</th>
+                  <th className="px-3 py-2.5 w-40">Status</th>
+                  <th className="px-3 py-2.5 whitespace-nowrap">In Time</th>
+                  <th className="px-3 py-2.5 whitespace-nowrap">Out Time</th>
+                  <th className="px-3 py-2.5 whitespace-nowrap">Duration</th>
                   <th className="px-3 py-2.5">Remarks</th>
-                  <th className="px-3 py-2.5 text-right">Quick Save</th>
+                  <th className="px-3 py-2.5 text-right whitespace-nowrap">Quick Save</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-light-outline-variant/60 text-xs">
                 {loadingRoster ? (
                   <tr>
-                    <td colSpan={8} className="px-4 py-8 text-center text-light-on-surface-variant">
+                    <td colSpan={9} className="px-4 py-8 text-center text-light-on-surface-variant">
                       Loading student roster...
                     </td>
                   </tr>
                 ) : filteredRoster.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="px-4 py-8 text-center text-light-on-surface-variant">
+                    <td colSpan={9} className="px-4 py-8 text-center text-light-on-surface-variant">
                       No students found for the selected filter.
                     </td>
                   </tr>
                 ) : (
-                  filteredRoster.map((row) => {
+                  filteredRoster.map((row, idx) => {
                     const isAbsentLike = row.status === 'Absent' || row.status === 'Excused'
                     return (
-                      <tr key={row.student_id} className="hover:bg-light-surface-container-low/30">
-                        <td className="px-3.5 py-2.5">
+                      <tr
+                        key={row.student_id}
+                        className="even:bg-light-surface-container-low/25 hover:bg-light-primary/5 divide-x divide-light-outline-variant/40 transition-colors"
+                      >
+                        <td className="px-3 py-2.5 text-center font-mono text-[11px] text-light-on-surface-variant">
+                          {idx + 1}
+                        </td>
+                        <td className="px-3.5 py-2.5 whitespace-nowrap">
                           <div className="flex items-center gap-2.5">
                             <div className="w-8 h-8 rounded-full bg-light-primary/10 text-light-primary font-bold text-xs flex items-center justify-center shrink-0 overflow-hidden">
                               {row.photo ? (
@@ -654,29 +661,28 @@ export default function AttendanceLedger({ currentUser }) {
                         </td>
 
                         <td className="px-3 py-2.5">
-                          <div className="font-medium text-light-on-surface">{row.batch_code || '--'}</div>
+                          <div className="font-medium text-light-on-surface whitespace-nowrap">
+                            {row.batch_code || '--'}
+                          </div>
                           <div className="text-[10px] text-light-on-surface-variant truncate max-w-[160px]">
                             {row.track || 'General'}
                           </div>
                         </td>
 
                         <td className="px-3 py-2.5">
-                          <div className="flex flex-wrap gap-1">
+                          <select
+                            value={row.status}
+                            onChange={(e) => updateRosterRow(row.student_id, { status: e.target.value })}
+                            className={`w-full min-w-[130px] px-2.5 py-1.5 text-xs font-bold border ${getStatusBadgeCls(
+                              row.status
+                            )}`}
+                          >
                             {STATUS_OPTIONS.map((opt) => (
-                              <button
-                                key={opt.value}
-                                type="button"
-                                onClick={() => updateRosterRow(row.student_id, { status: opt.value })}
-                                className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border transition-all ${
-                                  row.status === opt.value
-                                    ? opt.pillCls
-                                    : 'bg-white text-light-on-surface-variant border-light-outline-variant hover:bg-light-surface-container-low'
-                                }`}
-                              >
+                              <option key={opt.value} value={opt.value} className="bg-white text-slate-900 font-medium">
                                 {opt.label}
-                              </button>
+                              </option>
                             ))}
-                          </div>
+                          </select>
                         </td>
 
                         <td className="px-3 py-2.5">
@@ -849,7 +855,8 @@ export default function AttendanceLedger({ currentUser }) {
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-light-outline-variant bg-light-surface-container-low/60 text-[11px] font-bold text-light-on-surface-variant uppercase">
+                <tr className="border-b border-light-outline-variant bg-light-surface-container-low text-[11px] font-bold text-light-on-surface-variant uppercase tracking-wider divide-x divide-light-outline-variant/50">
+                  <th className="px-3 py-2.5 w-10 text-center">#</th>
                   <th className="px-3.5 py-2.5">Date</th>
                   <th className="px-3 py-2.5">Student</th>
                   <th className="px-3 py-2.5">Batch</th>
@@ -866,19 +873,25 @@ export default function AttendanceLedger({ currentUser }) {
               <tbody className="divide-y divide-light-outline-variant/60 text-xs">
                 {loadingLedger ? (
                   <tr>
-                    <td colSpan={11} className="px-4 py-8 text-center text-light-on-surface-variant">
+                    <td colSpan={12} className="px-4 py-8 text-center text-light-on-surface-variant">
                       Loading attendance ledger...
                     </td>
                   </tr>
                 ) : ledgerRows.length === 0 ? (
                   <tr>
-                    <td colSpan={11} className="px-4 py-8 text-center text-light-on-surface-variant">
+                    <td colSpan={12} className="px-4 py-8 text-center text-light-on-surface-variant">
                       No attendance ledger entries found. Mark attendance in the &ldquo;Mark Attendance&rdquo; tab.
                     </td>
                   </tr>
                 ) : (
-                  ledgerRows.map((row) => (
-                    <tr key={row.id} className="hover:bg-light-surface-container-low/30">
+                  ledgerRows.map((row, idx) => (
+                    <tr
+                      key={row.id}
+                      className="even:bg-light-surface-container-low/25 hover:bg-light-primary/5 divide-x divide-light-outline-variant/40 transition-colors"
+                    >
+                      <td className="px-3 py-2.5 text-center font-mono text-[11px] text-light-on-surface-variant">
+                        {idx + 1}
+                      </td>
                       <td className="px-3.5 py-2.5 font-mono text-xs font-semibold whitespace-nowrap">{row.date}</td>
                       <td className="px-3 py-2.5">
                         <div className="font-semibold text-light-on-surface">{row.full_name || 'Student'}</div>
