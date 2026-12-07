@@ -32,7 +32,7 @@ class AttendanceController extends BaseController
         $search = strtolower(trim((string) ($this->request->getGet('search') ?? '')));
 
         $builder = $db->table('student_attendance a')
-            ->select('a.*, s.full_name, s.batch as student_batch, s.track, s.phone, s.email, s.photo')
+            ->select('a.*, s.full_name, s.phone, s.email, s.avatar as photo')
             ->join('students s', 's.id = a.student_id', 'left');
 
         if ($date !== '') {
@@ -44,12 +44,6 @@ class AttendanceController extends BaseController
         if ($toDate !== '') {
             $builder->where('a.date <=', $toDate);
         }
-        if ($batchCode !== '' && strtolower($batchCode) !== 'all') {
-            $builder->groupStart()
-                ->where('a.batch_code', $batchCode)
-                ->orWhere('s.batch', $batchCode)
-                ->groupEnd();
-        }
         if ($status !== '' && strtolower($status) !== 'all') {
             $builder->where('a.status', $status);
         }
@@ -58,6 +52,30 @@ class AttendanceController extends BaseController
         }
 
         $rows = $builder->orderBy('a.date', 'DESC')->orderBy('a.id', 'DESC')->get()->getResultArray();
+
+        // Enrich with batch & track from student_enrollments
+        $enrollMap = [];
+        if ($db->tableExists('student_enrollments')) {
+            foreach ($db->table('student_enrollments')->orderBy('id', 'DESC')->get()->getResultArray() as $enr) {
+                $eid = (int) ($enr['student_id'] ?? 0);
+                if ($eid > 0 && !isset($enrollMap[$eid])) {
+                    $enrollMap[$eid] = $enr;
+                }
+            }
+        }
+        foreach ($rows as &$r) {
+            $enr = $enrollMap[(int) ($r['student_id'] ?? 0)] ?? null;
+            $r['student_batch'] = $enr['batch_id'] ?? '';
+            $r['track'] = $enr['track'] ?? '';
+        }
+        unset($r);
+
+        if ($batchCode !== '' && strtolower($batchCode) !== 'all') {
+            $rows = array_values(array_filter($rows, static function ($r) use ($batchCode) {
+                return strcasecmp((string) ($r['batch_code'] ?? ''), $batchCode) === 0
+                    || strcasecmp((string) ($r['student_batch'] ?? ''), $batchCode) === 0;
+            }));
+        }
 
         if ($search !== '') {
             $rows = array_values(array_filter($rows, static function ($r) use ($search) {
@@ -91,6 +109,25 @@ class AttendanceController extends BaseController
 
         $studentModel = new StudentModel();
         $students = $studentModel->orderBy('full_name', 'ASC')->findAll();
+
+        $db = \Config\Database::connect();
+        $enrollMap = [];
+        if ($db->tableExists('student_enrollments')) {
+            foreach ($db->table('student_enrollments')->orderBy('id', 'DESC')->get()->getResultArray() as $enr) {
+                $eid = (int) ($enr['student_id'] ?? 0);
+                if ($eid > 0 && !isset($enrollMap[$eid])) {
+                    $enrollMap[$eid] = $enr;
+                }
+            }
+        }
+
+        foreach ($students as &$stuRef) {
+            $enr = $enrollMap[(int) $stuRef['id']] ?? null;
+            $stuRef['batch'] = $enr['batch_id'] ?? '';
+            $stuRef['track'] = $enr['track'] ?? '';
+            $stuRef['photo'] = $stuRef['avatar'] ?? '';
+        }
+        unset($stuRef);
 
         if ($batchCode !== '' && strtolower($batchCode) !== 'all') {
             $students = array_values(array_filter($students, static function ($s) use ($batchCode) {
