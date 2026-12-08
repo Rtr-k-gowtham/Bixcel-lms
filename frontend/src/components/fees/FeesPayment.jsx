@@ -979,25 +979,37 @@ export function FeesPayment({ onNavigate }) {
                 </div>
 
                 {/* Existing Scheduled Installments Quick-Pay */}
-                {Array.isArray(selectedStudent.fee_schedule) && selectedStudent.fee_schedule.length > 0 && (
-                  <div className="rounded-lg border border-light-outline-variant p-2.5 bg-sky-50/40">
-                    <div className="text-[11px] font-bold text-sky-900 mb-1.5">
-                      Scheduled Installments (Click to auto-fill amount)
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {selectedStudent.fee_schedule.map((inst, idx) => (
+                {Array.isArray(selectedStudent.fee_schedule) && selectedStudent.fee_schedule.length > 0 && (() => {
+                  const totalInst = selectedStudent.fee_schedule.reduce((s, x) => s + (Number(x.amount) || 0), 0)
+                  return (
+                    <div className="rounded-lg border border-light-outline-variant p-2.5 bg-sky-50/40">
+                      <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                        <span className="text-[11px] font-bold text-sky-900">
+                          Scheduled Installments (Click one or collect all together)
+                        </span>
                         <button
-                          key={idx}
                           type="button"
-                          onClick={() => handlePayAmountChange(inst.amount)}
-                          className="px-2.5 py-1 rounded-md border border-sky-200 bg-white text-[11px] font-semibold text-sky-900 hover:bg-sky-100"
+                          onClick={() => handlePayAmountChange(totalInst || dueBefore)}
+                          className="px-2 py-0.5 rounded bg-sky-600 text-white text-[10px] font-bold hover:bg-sky-700"
                         >
-                          {inst.label || `Installment ${idx + 1}`}: ₹{Number(inst.amount || 0).toLocaleString()} ({inst.due_date})
+                          Collect All Installments (₹{(totalInst || dueBefore).toLocaleString()})
                         </button>
-                      ))}
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {selectedStudent.fee_schedule.map((inst, idx) => (
+                          <button
+                            key={idx}
+                            type="button"
+                            onClick={() => handlePayAmountChange(inst.amount)}
+                            className="px-2.5 py-1 rounded-md border border-sky-200 bg-white text-[11px] font-semibold text-sky-900 hover:bg-sky-100"
+                          >
+                            {inst.label || `Installment ${idx + 1}`}: ₹{Number(inst.amount || 0).toLocaleString()} ({inst.due_date})
+                          </button>
+                        ))}
+                      </div>
                     </div>
-                  </div>
-                )}
+                  )
+                })()}
 
                 {/* Flexible Amount + Presets */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1025,6 +1037,20 @@ export function FeesPayment({ onNavigate }) {
                           className="px-1.5 py-0.5 rounded bg-light-surface-container-high font-semibold"
                         >
                           25%
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handlePayAmountChange(20000)}
+                          className="px-1.5 py-0.5 rounded bg-light-surface-container-high font-semibold"
+                        >
+                          ₹20k
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handlePayAmountChange(10000)}
+                          className="px-1.5 py-0.5 rounded bg-light-surface-container-high font-semibold"
+                        >
+                          ₹10k
                         </button>
                         <button
                           type="button"

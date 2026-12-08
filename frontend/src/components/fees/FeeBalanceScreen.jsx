@@ -54,6 +54,7 @@ export function FeeBalanceScreen({ onNavigate }) {
 
   // Collect Modal Form State (Student Fees Profile)
   const [collectMode, setCollectMode] = useState('due') // 'due' | 'custom'
+  const [collectTotalFee, setCollectTotalFee] = useState(0)
   const [collectAmount, setCollectAmount] = useState(0)
   const [collectMethod, setCollectMethod] = useState('Bank Transfer')
   const [collectDate, setCollectDate] = useState(() => new Date().toISOString().slice(0, 10))
@@ -393,7 +394,9 @@ export function FeeBalanceScreen({ onNavigate }) {
   const handleOpenCollect = (item, customAmount = null) => {
     if (!item) return
     setCollectTarget(item)
+    const tot = Number(item.total_amount) || 0
     const bal = Number(item.balance_due) || 0
+    setCollectTotalFee(tot)
     if (customAmount !== null && Number(customAmount) !== bal) {
       setCollectMode('custom')
       setCollectAmount(Number(customAmount))
@@ -412,6 +415,7 @@ export function FeeBalanceScreen({ onNavigate }) {
     e.preventDefault()
     if (!collectTarget) return
     const amt = Number(collectAmount)
+    const totAmt = Math.max(0, Number(collectTotalFee) || 0)
     if (amt <= 0) {
       alert('Please enter a valid payment amount.')
       return
@@ -421,6 +425,7 @@ export function FeeBalanceScreen({ onNavigate }) {
     try {
       await apiService.collectFeePayment({
         student_id: collectTarget.student_id,
+        total_amount: totAmt,
         amount: amt,
         method: collectMethod,
         payment_date: collectDate,
@@ -433,12 +438,13 @@ export function FeeBalanceScreen({ onNavigate }) {
         prev.map((l) => {
           if (l?.student_id === collectTarget.student_id) {
             const newPaid = Number(l.paid_amount || 0) + amt
-            const newBal = Math.max(0, Number(l.total_amount || 0) - newPaid)
+            const newBal = Math.max(0, totAmt - newPaid)
             return {
               ...l,
+              total_amount: totAmt,
               paid_amount: newPaid,
               balance_due: newBal,
-              paid_pct: Number(l.total_amount) > 0 ? Math.round((newPaid / Number(l.total_amount)) * 100) : 100,
+              paid_pct: totAmt > 0 ? Math.round((newPaid / totAmt) * 100) : 100,
               status: newBal <= 0 ? 'Paid' : 'Partial Payment',
               is_overdue: newBal > 0 && l.is_overdue,
             }
@@ -1873,13 +1879,16 @@ export function FeeBalanceScreen({ onNavigate }) {
       {/* MODAL 1: Collect Payment Modal                            */}
       {/* ========================================================= */}
       {collectTarget && (() => {
-        const totalFee = Number(collectTarget.total_amount) || 0
+        const totalFee = Math.max(0, Number(collectTotalFee) || 0)
         const paidSoFar = Number(collectTarget.paid_amount) || 0
-        const dueNow = Number(collectTarget.balance_due) || 0
+        const dueNow = Math.max(0, totalFee - paidSoFar)
         const payNow = Math.max(0, Number(collectAmount) || 0)
         const newRemaining = Math.max(0, dueNow - payNow)
         const excessCredit = Math.max(0, payNow - dueNow)
         const pctPaid = totalFee > 0 ? Math.min(100, Math.round((paidSoFar / totalFee) * 100)) : 100
+        const totalScheduledInst = Array.isArray(collectTarget.fee_schedule)
+          ? collectTarget.fee_schedule.reduce((s, x) => s + (Number(x.amount) || 0), 0)
+          : 0
 
         return (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4 overflow-y-auto">
@@ -1930,11 +1939,18 @@ export function FeeBalanceScreen({ onNavigate }) {
                   </div>
                 </div>
 
-                {/* 4-Box Fee Profile Breakdown */}
+                {/* 4-Box Fee Profile Breakdown (Editable Total Fee) */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 p-3 rounded-lg bg-light-surface-container-low/60 border border-light-outline-variant">
                   <div>
-                    <div className="text-[10px] font-semibold text-light-on-surface-variant uppercase">Total Fee</div>
-                    <div className="font-mono font-bold text-xs mt-0.5">₹{formatCurrency(totalFee)}</div>
+                    <div className="text-[10px] font-semibold text-light-on-surface-variant uppercase mb-0.5">Total Fee (₹)</div>
+                    <input
+                      type="number"
+                      min="0"
+                      value={collectTotalFee}
+                      onChange={(e) => setCollectTotalFee(e.target.value)}
+                      className="w-full px-2 py-0.5 text-xs font-mono font-bold rounded border border-light-outline-variant bg-white"
+                      title="Edit total fee amount to receive"
+                    />
                   </div>
                   <div>
                     <div className="text-[10px] font-semibold text-light-on-surface-variant uppercase">Paid so far</div>
@@ -1957,8 +1973,20 @@ export function FeeBalanceScreen({ onNavigate }) {
                 {/* Scheduled Installments if available */}
                 {Array.isArray(collectTarget.fee_schedule) && collectTarget.fee_schedule.length > 0 && (
                   <div className="rounded-lg border border-light-outline-variant p-2.5 bg-sky-50/40">
-                    <div className="text-[11px] font-bold text-sky-900 mb-1.5">
-                      Scheduled Installments (Click to collect exact installment)
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                      <span className="text-[11px] font-bold text-sky-900">
+                        Scheduled Installments (Click one or collect all together)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCollectMode('custom')
+                          setCollectAmount(totalScheduledInst || dueNow)
+                        }}
+                        className="px-2 py-0.5 rounded bg-sky-600 text-white text-[10px] font-bold hover:bg-sky-700"
+                      >
+                        Collect All Installments (₹{formatCurrency(totalScheduledInst || dueNow)})
+                      </button>
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       {collectTarget.fee_schedule.map((inst, idx) => (
@@ -2074,6 +2102,13 @@ export function FeeBalanceScreen({ onNavigate }) {
                           className="px-1.5 py-0.5 rounded bg-light-surface-container-high font-semibold"
                         >
                           ₹10,000
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setCollectAmount(20000)}
+                          className="px-1.5 py-0.5 rounded bg-light-surface-container-high font-semibold"
+                        >
+                          ₹20,000
                         </button>
                       </div>
                     )}
