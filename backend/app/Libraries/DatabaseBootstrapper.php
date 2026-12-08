@@ -127,6 +127,19 @@ class DatabaseBootstrapper
                 }
             }
 
+            if ($db->tableExists('tutors')) {
+                $forge = \Config\Database::forge();
+                if (!$db->fieldExists('department', 'tutors')) {
+                    $forge->addColumn('tutors', ['department' => ['type' => 'VARCHAR', 'constraint' => 150, 'null' => true]]);
+                }
+                if (!$db->fieldExists('skills', 'tutors')) {
+                    $forge->addColumn('tutors', ['skills' => ['type' => 'TEXT', 'null' => true]]);
+                }
+                if (!$db->fieldExists('joining_date', 'tutors')) {
+                    $forge->addColumn('tutors', ['joining_date' => ['type' => 'DATE', 'null' => true]]);
+                }
+            }
+
             // Student Admissions Wizard tables
             if (!$db->tableExists('student_admissions')) {
                 $forge = \Config\Database::forge();

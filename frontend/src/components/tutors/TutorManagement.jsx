@@ -83,6 +83,21 @@ const getInitials = (name) => {
   return parts.slice(0, 2).map((p) => p[0].toUpperCase()).join('')
 }
 
+const SKILL_PRESETS = [
+  'React',
+  'Node.js',
+  'Python',
+  'Java',
+  'TypeScript',
+  'SQL',
+  'UI/UX Design',
+  'Cloud & DevOps',
+  'Data Science',
+  'AI / ML',
+  'Cybersecurity',
+  'Mobile Dev',
+]
+
 const INITIAL_WIZARD_FORM = {
   // Step 1: Personal
   staffId: '',
@@ -105,10 +120,12 @@ const INITIAL_WIZARD_FORM = {
   portfolioUrl: '',
   bio: '',
 
-  // Step 3: Course Allocation
+  // Step 3: Course Allocation & Profile
+  department: '',
+  skills: [],
   batch: 'BIX-DEV-24A',
   role: 'Senior Faculty Lead',
-  joiningDate: '2026-11-26',
+  joiningDate: new Date().toISOString().slice(0, 10),
   status: 'Active',
 
   // Step 5: Compensation & Workload
@@ -130,6 +147,8 @@ export function TutorManagement({ initialTab = 'directory' }) {
   const [tracks, setTracks] = useState(TRACK_CATALOG)
   const [coursesList, setCoursesList] = useState([])
   const [modulesList, setModulesList] = useState([])
+  const [departmentsList, setDepartmentsList] = useState([])
+  const [skillInput, setSkillInput] = useState('')
   const [toast, setToast] = useState('')
 
   // Search & Filters in Directory
@@ -164,11 +183,16 @@ export function TutorManagement({ initialTab = 'directory' }) {
     let isMounted = true
     const fetchAllData = async () => {
       try {
-        const [tutorsRes, coursesRes, modulesRes] = await Promise.allSettled([
+        const [tutorsRes, coursesRes, modulesRes, deptsRes] = await Promise.allSettled([
           apiService.getTutors(),
           apiService.getCourses(),
           apiService.getModules(),
+          apiService.getDepartments(),
         ])
+
+        if (deptsRes.status === 'fulfilled' && deptsRes.value?.status === 'success') {
+          setDepartmentsList(deptsRes.value.data || [])
+        }
 
         if (!isMounted) return
 
@@ -363,6 +387,10 @@ export function TutorManagement({ initialTab = 'directory' }) {
       return true
     }
     if (step === 2) {
+      if (!wizardForm.department.trim()) {
+        alert('Please select a Department for the Tutor')
+        return false
+      }
       if (!wizardForm.specialization.trim()) {
         alert('Please specify Faculty Domain Specialization')
         return false
@@ -372,9 +400,37 @@ export function TutorManagement({ initialTab = 'directory' }) {
     return true
   }
 
+  const handleAddSkill = (rawSkill) => {
+    const trimmed = (rawSkill ?? skillInput).trim()
+    if (!trimmed) return
+    const exists = (wizardForm.skills || []).some((s) => s.toLowerCase() === trimmed.toLowerCase())
+    if (!exists) {
+      setWizardForm((prev) => ({ ...prev, skills: [...(prev.skills || []), trimmed] }))
+    }
+    setSkillInput('')
+  }
+
+  const handleRemoveSkill = (skillToRemove) => {
+    setWizardForm((prev) => ({
+      ...prev,
+      skills: (prev.skills || []).filter((s) => s !== skillToRemove),
+    }))
+  }
+
+  const handleToggleSkillPreset = (preset) => {
+    const exists = (wizardForm.skills || []).some((s) => s.toLowerCase() === preset.toLowerCase())
+    if (exists) {
+      handleRemoveSkill(
+        (wizardForm.skills || []).find((s) => s.toLowerCase() === preset.toLowerCase())
+      )
+    } else {
+      handleAddSkill(preset)
+    }
+  }
+
   const handleNextStep = () => {
     if (validateStep(wizardStep)) {
-      setWizardStep((prev) => Math.min(prev + 1, 2))
+      setWizardStep((prev) => Math.min(prev + 1, 3))
     }
   }
 
@@ -415,6 +471,9 @@ export function TutorManagement({ initialTab = 'directory' }) {
       bio: wizardForm.bio.trim(),
       id_proof_type: wizardForm.idProofType,
       id_proof_number: wizardForm.idProofNumber.trim() || `ID-${Date.now().toString().slice(-6)}`,
+      department: wizardForm.department || '',
+      skills: wizardForm.skills || [],
+      joining_date: wizardForm.joiningDate || '',
       role: wizardForm.role || 'Senior Faculty Lead',
       status: wizardForm.status || 'Active',
       availability: (wizardForm.status || 'Active') === 'Active' ? 'Available' : 'Partial',
@@ -913,11 +972,12 @@ export function TutorManagement({ initialTab = 'directory' }) {
             <div className="flex items-center justify-between">
               <div>
                 <span className="font-label text-[11px] text-light-primary font-bold uppercase tracking-wider">
-                  Step {wizardStep} of 2
+                  Step {wizardStep} of 3
                 </span>
                 <h2 className="font-title text-[15px] font-bold text-light-on-surface dark:text-dark-on-surface">
-                  {wizardStep === 1 && 'Personal Information & Faculty Identification'}
-                  {wizardStep === 2 && 'Academic Credentials, Specialization & Role'}
+                  {wizardStep === 1 && 'Personal Information & Date of Joining'}
+                  {wizardStep === 2 && 'Department, Skills & Academic Profile'}
+                  {wizardStep === 3 && 'Review & Confirm Tutor Onboarding'}
                 </h2>
               </div>
               <span className="text-xs text-light-on-surface-variant font-medium">
@@ -929,10 +989,11 @@ export function TutorManagement({ initialTab = 'directory' }) {
             </div>
 
             {/* Step Indicators */}
-            <div className="grid grid-cols-2 gap-2 pt-1">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
               {[
-                { s: 1, label: '1. Personal Information' },
-                { s: 2, label: '2. Academic Credentials & Role' },
+                { s: 1, label: '1. Personal & Joining' },
+                { s: 2, label: '2. Dept, Skills & Academic' },
+                { s: 3, label: '3. Review & Confirm' },
               ].map(({ s, label }) => {
                 const isPassed = wizardStep > s
                 const isCurrent = wizardStep === s
@@ -1101,6 +1162,19 @@ export function TutorManagement({ initialTab = 'directory' }) {
                   />
                 </div>
 
+                <div>
+                  <label className="block text-[11px] font-semibold text-light-on-surface dark:text-dark-on-surface mb-1">
+                    Date of Joining *
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={wizardForm.joiningDate}
+                    onChange={(e) => setWizardForm({ ...wizardForm, joiningDate: e.target.value })}
+                    className="w-full px-2.5 py-1.5 text-xs rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:ring-1 focus:ring-light-primary"
+                  />
+                </div>
+
                 <div className="md:col-span-2">
                   <label className="block text-[11px] font-semibold text-light-on-surface dark:text-dark-on-surface mb-1">
                     Residential Address
@@ -1121,6 +1195,35 @@ export function TutorManagement({ initialTab = 'directory' }) {
             {/* ------------------------------------------------------------- */}
             {wizardStep === 2 && (
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3 animate-in fade-in duration-150">
+                <div>
+                  <label className="block text-[11px] font-semibold text-light-on-surface dark:text-dark-on-surface mb-1">
+                    Department *
+                  </label>
+                  <select
+                    required
+                    value={wizardForm.department}
+                    onChange={(e) => setWizardForm({ ...wizardForm, department: e.target.value })}
+                    className="w-full px-2.5 py-1.5 text-xs rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:ring-1 focus:ring-light-primary"
+                  >
+                    <option value="">Select Department...</option>
+                    {departmentsList.length > 0 ? (
+                      departmentsList.map((dept) => (
+                        <option key={dept.id || dept.name} value={dept.name}>
+                          {dept.name}
+                        </option>
+                      ))
+                    ) : (
+                      <>
+                        <option value="Software Engineering">Software Engineering</option>
+                        <option value="Data Science & AI">Data Science &amp; AI</option>
+                        <option value="UI/UX & Product Design">UI/UX &amp; Product Design</option>
+                        <option value="Cloud & Cybersecurity">Cloud &amp; Cybersecurity</option>
+                        <option value="Business & Management">Business &amp; Management</option>
+                      </>
+                    )}
+                  </select>
+                </div>
+
                 <div>
                   <label className="block text-[11px] font-semibold text-light-on-surface dark:text-dark-on-surface mb-1">
                     Highest Educational Degree *
@@ -1222,6 +1325,78 @@ export function TutorManagement({ initialTab = 'directory' }) {
                   />
                 </div>
 
+                <div className="md:col-span-3">
+                  <label className="block text-[11px] font-semibold text-light-on-surface dark:text-dark-on-surface mb-1">
+                    Technical &amp; Teaching Skills
+                  </label>
+                  <div className="flex gap-2 mb-2">
+                    <input
+                      type="text"
+                      value={skillInput}
+                      onChange={(e) => setSkillInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault()
+                          handleAddSkill()
+                        }
+                      }}
+                      placeholder="Type a skill (e.g. React, Python, System Design) and press Add"
+                      className="flex-1 px-2.5 py-1.5 text-xs rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:ring-1 focus:ring-light-primary"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleAddSkill()}
+                      className="px-3 py-1.5 rounded bg-light-primary/10 text-light-primary hover:bg-light-primary/20 font-label text-xs font-semibold transition-colors"
+                    >
+                      + Add Skill
+                    </button>
+                  </div>
+
+                  {(wizardForm.skills || []).length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 mb-2">
+                      {wizardForm.skills.map((skill) => (
+                        <span
+                          key={skill}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-light-primary text-light-on-primary text-[11px] font-semibold"
+                        >
+                          {skill}
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveSkill(skill)}
+                            className="hover:opacity-75 leading-none"
+                            aria-label={`Remove ${skill}`}
+                          >
+                            ×
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {SKILL_PRESETS.map((preset) => {
+                      const active = (wizardForm.skills || []).some(
+                        (s) => s.toLowerCase() === preset.toLowerCase()
+                      )
+                      return (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => handleToggleSkillPreset(preset)}
+                          className={`px-2 py-0.5 rounded text-[10px] font-medium border transition-colors ${
+                            active
+                              ? 'bg-light-primary/15 border-light-primary text-light-primary'
+                              : 'bg-light-surface-container-low dark:bg-dark-surface-container border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant hover:border-light-primary'
+                          }`}
+                        >
+                          {active ? '✓ ' : '+ '}
+                          {preset}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+
                 <div>
                   <label className="block text-[11px] font-semibold text-light-on-surface dark:text-dark-on-surface mb-1">
                     Initial Faculty Status
@@ -1253,6 +1428,78 @@ export function TutorManagement({ initialTab = 'directory' }) {
               </div>
             )}
 
+            {wizardStep === 3 && (
+              <div className="space-y-4 animate-in fade-in duration-150">
+                <div className="p-3 rounded-lg bg-light-primary/5 border border-light-primary/20 text-xs text-light-on-surface dark:text-dark-on-surface flex items-center gap-2">
+                  <span className="material-symbols-outlined text-light-primary text-[18px]">fact_check</span>
+                  <span>
+                    Review the tutor details below before completing onboarding. Use <strong>Previous Step</strong> to make edits.
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  <div className="p-3.5 rounded-lg border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container space-y-2">
+                    <h4 className="font-title text-xs font-bold uppercase tracking-wider text-light-primary flex items-center gap-1.5">
+                      <span className="material-symbols-outlined text-[16px]">person</span>
+                      Personal &amp; Joining Details
+                    </h4>
+                    <div className="grid grid-cols-2 gap-y-1.5 text-xs">
+                      <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">Full Name:</span>
+                      <span className="font-semibold text-light-on-surface dark:text-dark-on-surface">{wizardForm.fullName || '—'}</span>
+                      <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">Phone:</span>
+                      <span className="font-medium text-light-on-surface dark:text-dark-on-surface">{wizardForm.phone || '—'}</span>
+                      <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">Email:</span>
+                      <span className="font-medium text-light-on-surface dark:text-dark-on-surface truncate">{wizardForm.email || 'Auto-generated'}</span>
+                      <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">Date of Joining:</span>
+                      <span className="font-semibold text-light-primary">{wizardForm.joiningDate || '—'}</span>
+                      <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">Gender / Blood:</span>
+                      <span className="font-medium text-light-on-surface dark:text-dark-on-surface">{wizardForm.gender} · {wizardForm.bloodGroup}</span>
+                      <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">ID Proof:</span>
+                      <span className="font-medium text-light-on-surface dark:text-dark-on-surface">{wizardForm.idProofType} {wizardForm.idProofNumber ? `(${wizardForm.idProofNumber})` : ''}</span>
+                    </div>
+                  </div>
+
+                  <div className="p-3.5 rounded-lg border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container space-y-2">
+                    <h4 className="font-title text-xs font-bold uppercase tracking-wider text-light-primary flex items-center gap-1.5">
+                      <span className="material-symbols-outlined text-[16px]">school</span>
+                      Department, Skills &amp; Academic
+                    </h4>
+                    <div className="grid grid-cols-2 gap-y-1.5 text-xs">
+                      <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">Department:</span>
+                      <span className="font-semibold text-light-primary">{wizardForm.department || '—'}</span>
+                      <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">Specialization:</span>
+                      <span className="font-semibold text-light-on-surface dark:text-dark-on-surface">{wizardForm.specialization || '—'}</span>
+                      <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">Role:</span>
+                      <span className="font-medium text-light-on-surface dark:text-dark-on-surface">{wizardForm.role}</span>
+                      <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">Degree:</span>
+                      <span className="font-medium text-light-on-surface dark:text-dark-on-surface">{wizardForm.qualification}</span>
+                      <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">Experience:</span>
+                      <span className="font-medium text-light-on-surface dark:text-dark-on-surface">{wizardForm.experienceYears} years</span>
+                      <span className="text-light-on-surface-variant dark:text-dark-on-surface-variant">Status:</span>
+                      <span className="font-medium text-light-on-surface dark:text-dark-on-surface">{wizardForm.status}</span>
+                    </div>
+                    <div className="pt-1">
+                      <span className="text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant block mb-1">Skills:</span>
+                      {(wizardForm.skills || []).length > 0 ? (
+                        <div className="flex flex-wrap gap-1">
+                          {wizardForm.skills.map((skill) => (
+                            <span
+                              key={skill}
+                              className="px-2 py-0.5 rounded-full bg-light-primary/10 text-light-primary text-[10px] font-semibold"
+                            >
+                              {skill}
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <span className="text-[11px] italic text-light-on-surface-variant">No skills added</span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* Wizard Navigation Footer */}
             <div className="flex items-center justify-between border-t border-light-outline-variant dark:border-dark-outline-variant pt-3 mt-2">
               <button
@@ -1274,13 +1521,17 @@ export function TutorManagement({ initialTab = 'directory' }) {
                   Cancel
                 </button>
 
-                {wizardStep === 1 ? (
+                {wizardStep < 3 ? (
                   <button
                     type="button"
                     onClick={handleNextStep}
                     className="inline-flex items-center gap-1 px-4 py-1.5 rounded bg-light-primary text-light-on-primary hover:bg-light-primary-container font-label text-xs font-semibold shadow-xs transition-colors"
                   >
-                    <span>Next: Academic &amp; Role (Step 2)</span>
+                    <span>
+                      {wizardStep === 1
+                        ? 'Next: Dept, Skills & Academic (Step 2)'
+                        : 'Next: Review & Confirm (Step 3)'}
+                    </span>
                     <span className="material-symbols-outlined text-[15px]">arrow_forward</span>
                   </button>
                 ) : (

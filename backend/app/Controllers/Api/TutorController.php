@@ -30,6 +30,12 @@ class TutorController extends BaseApiController
 
         $tutors = [];
         foreach ($dbTutors as $t) {
+            $rawSkills = $t['skills'] ?? '';
+            $decodedSkills = is_string($rawSkills) && str_starts_with(trim($rawSkills), '[')
+                ? json_decode($rawSkills, true)
+                : array_values(array_filter(array_map('trim', explode(',', (string) $rawSkills))));
+            if (!is_array($decodedSkills)) $decodedSkills = [];
+
             $tutors[] = [
                 'id' => (int) $t['id'],
                 'staff_id' => $t['tutor_id'],
@@ -37,6 +43,9 @@ class TutorController extends BaseApiController
                 'role' => $t['specialization'] ?? 'Faculty Tutor',
                 'expertise' => $t['specialization'] ?? 'Curriculum Instruction',
                 'courses' => $t['assigned_track'] ?? 'General Engineering',
+                'department' => $t['department'] ?? '',
+                'skills' => $decodedSkills,
+                'joining_date' => $t['joining_date'] ?? '',
                 'availability' => $t['status'] === 'Active' ? 'Available' : 'Partial',
                 'hours' => 14,
                 'max_hours' => 24,
@@ -131,6 +140,15 @@ class TutorController extends BaseApiController
         $count = $tutorModel->countAllResults();
         $staffId = !empty($input['staff_id']) ? trim((string) $input['staff_id']) : (!empty($input['tutor_id']) ? trim((string) $input['tutor_id']) : 'TUT-' . (120 + $count));
 
+        $rawSkills = $input['skills'] ?? [];
+        $skillsArr = is_array($rawSkills)
+            ? array_values(array_filter(array_map('trim', $rawSkills)))
+            : array_values(array_filter(array_map('trim', explode(',', (string) $rawSkills))));
+        $joiningDate = !empty($input['joining_date'])
+            ? trim((string) $input['joining_date'])
+            : (!empty($input['joiningDate']) ? trim((string) $input['joiningDate']) : date('Y-m-d'));
+        $department = trim((string) ($input['department'] ?? ''));
+
         $now = date('Y-m-d H:i:s');
         $tutorData = [
             'tutor_id' => $staffId,
@@ -139,6 +157,9 @@ class TutorController extends BaseApiController
             'phone' => !empty($input['phone']) ? trim((string) $input['phone']) : '+91 98765 43210',
             'specialization' => $input['expertise'] ?? ($input['specialization'] ?? ($input['role'] ?? 'Specialist')),
             'assigned_track' => $input['courses'] ?? ($input['assigned_track'] ?? 'General Engineering'),
+            'department' => $department,
+            'skills' => json_encode($skillsArr),
+            'joining_date' => $joiningDate,
             'status' => $input['status'] ?? 'Active',
             'rating' => (float) ($input['rating'] ?? 4.9),
             'total_hours' => (int) ($input['hours'] ?? ($input['total_hours'] ?? 14)),
@@ -155,6 +176,9 @@ class TutorController extends BaseApiController
             'role' => $tutorData['specialization'],
             'expertise' => $tutorData['specialization'],
             'courses' => $tutorData['assigned_track'],
+            'department' => $department,
+            'skills' => $skillsArr,
+            'joining_date' => $joiningDate,
             'availability' => 'Available',
             'hours' => $tutorData['total_hours'],
             'max_hours' => 24,
