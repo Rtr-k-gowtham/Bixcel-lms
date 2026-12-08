@@ -78,18 +78,6 @@ export default function LoginScreen({ onLoginSuccess }) {
             <span className="w-1.5 h-1.5 rounded-full bg-current animate-pulse"></span>
             Unified Institutional Access
           </span>
-
-          <button
-            onClick={toggleTheme}
-            type="button"
-            className="p-2 rounded-lg border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container transition-colors cursor-pointer"
-            title={`Switch to ${theme === 'light' ? 'Dark' : 'Light'} Mode`}
-            aria-label="Toggle color theme"
-          >
-            <span className="material-symbols-outlined text-[19px]">
-              {theme === 'light' ? 'dark_mode' : 'light_mode'}
-            </span>
-          </button>
         </div>
       </header>
 

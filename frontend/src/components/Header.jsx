@@ -102,18 +102,6 @@ export function Header({
           </button>
         )}
 
-        {/* Dark/Light Mode Toggle */}
-        <button
-          onClick={toggleTheme}
-          type="button"
-          className="p-2 rounded text-light-on-surface-variant hover:bg-light-surface-container-low transition-colors flex items-center justify-center"
-          title={`Switch to ${theme === 'light' ? 'Dark' : 'Light'} Mode`}
-        >
-          <span className="material-symbols-outlined text-[20px]">
-            {theme === 'light' ? 'dark_mode' : 'light_mode'}
-          </span>
-        </button>
-
         {/* Notification Bell */}
         <button
           type="button"
