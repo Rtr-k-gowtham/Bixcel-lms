@@ -302,9 +302,6 @@ class AdmissionController extends BaseApiController
         if ($paidAmount > $finalFee && !$authorisedAdjustment && $finalFee > 0) {
             $errors['paid_amount'] = 'Paid Amount cannot exceed Final Course Fee without authorised adjustment.';
         }
-        if (empty($input['terms_accepted'])) {
-            $errors['terms_accepted'] = 'You must accept the Terms & Conditions before submitting.';
-        }
 
         $admissionId = (int) ($input['id'] ?? 0);
         if ($admissionNo !== '') {
@@ -455,6 +452,12 @@ class AdmissionController extends BaseApiController
             }
         }
 
+        $feeSchedule = is_array($input['fee_schedule'] ?? null) ? array_values($input['fee_schedule']) : [];
+        if (empty($input['due_date']) && !empty($feeSchedule[0]['due_date'])) {
+            $dueDate = $feeSchedule[0]['due_date'];
+        }
+        $feeScheduleJson = !empty($feeSchedule) ? json_encode($feeSchedule) : null;
+
         $enrollmentModel = new StudentEnrollmentModel();
         $enrollmentModel->insert([
             'student_id'     => $studentId,
@@ -471,6 +474,7 @@ class AdmissionController extends BaseApiController
             'paid_amount'    => $paidAmount,
             'balance_amount' => $dueAmount,
             'due_date'       => $dueDate,
+            'fee_schedule'   => $feeScheduleJson,
             'plan'           => $dueAmount > 0 ? 'Installments' : 'Full Payment',
             'payment_method' => $primaryMethod,
             'created_at'     => $now,
@@ -510,6 +514,7 @@ class AdmissionController extends BaseApiController
             'paid_amount'    => $paidAmount,
             'balance_amount' => $dueAmount,
             'due_date'       => $dueDate,
+            'fee_schedule'   => $feeScheduleJson,
             'status'         => $invoiceStatus,
             'created_at'     => $now,
             'updated_at'     => $now,

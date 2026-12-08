@@ -148,6 +148,7 @@ const createInitialForm = (nextAdmNo = '') => ({
   due_date: '',
   authorised_adjustment: false,
   payment_records: [{ amount: '', method: 'UPI', date: todayISO(), reference: '', notes: '' }],
+  fee_schedule: [],
   // Step 7
   emergency_name: '',
   emergency_relationship: 'Father',
@@ -802,12 +803,6 @@ export function StudentAdmissionWizard({ currentUser, initialMode = 'list', pres
       if (!form.emergency_name?.trim()) errs.emergency_name = 'Emergency Contact Name is required.'
       const ePhoneErr = validatePhoneNumber(form.emergency_contact, { required: true, label: 'Emergency Contact Number' })
       if (ePhoneErr) errs.emergency_contact = ePhoneErr
-      if (!form.terms_accepted) {
-        errs.terms_accepted = 'You must read and accept the 23 Terms & Conditions.'
-      }
-      if (!form.student_signature) {
-        errs.student_signature = 'Student Signature is required.'
-      }
     }
 
     setErrors(errs)
@@ -2812,6 +2807,154 @@ export function StudentAdmissionWizard({ currentUser, initialMode = 'list', pres
                 </div>
               ))}
             </div>
+
+            {/* Multi-Date Fee Scheduler for Remaining Due */}
+            {Number(form.due_amount) > 0 && (() => {
+              const dueBal = Number(form.due_amount) || 0
+              const sched = Array.isArray(form.fee_schedule) ? form.fee_schedule : []
+              const schedTotal = sched.reduce((sum, item) => sum + (Number(item.amount) || 0), 0)
+              const diff = dueBal - schedTotal
+              const addDays = (days) => {
+                const d = new Date()
+                d.setDate(d.getDate() + days)
+                return d.toISOString().slice(0, 10)
+              }
+              const applySplits = (count) => {
+                const each = Math.floor(dueBal / count)
+                const rem = dueBal - each * count
+                const next = Array.from({ length: count }, (_, idx) => ({
+                  label: count === 1 ? 'Balance Due' : `Installment ${idx + 1}`,
+                  due_date: addDays(30 * (idx + 1)),
+                  amount: idx === count - 1 ? each + rem : each,
+                  status: 'Pending',
+                }))
+                setForm((prev) => ({
+                  ...prev,
+                  fee_schedule: next,
+                  due_date: next[0]?.due_date || prev.due_date,
+                }))
+              }
+
+              return (
+                <div className="border border-light-outline-variant rounded-lg p-3.5 bg-light-surface-container-low/30 flex flex-col gap-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="material-symbols-outlined text-[18px] text-light-primary">event_repeat</span>
+                      <div>
+                        <h3 className="text-xs font-bold text-light-on-surface">
+                          Multi-Date Installment Fee Scheduler
+                        </h3>
+                        <p className="text-[10px] text-light-on-surface-variant">
+                          Split remaining balance (₹{dueBal.toLocaleString('en-IN')}) across scheduled due dates in DB
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                      {[1, 2, 3, 4].map((cnt) => (
+                        <button
+                          key={cnt}
+                          type="button"
+                          onClick={() => applySplits(cnt)}
+                          className="px-2 py-1 rounded border border-light-outline-variant bg-white font-semibold hover:bg-light-surface-container-high cursor-pointer"
+                        >
+                          {cnt === 1 ? 'Single Due' : `${cnt} Splits`}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = [
+                            ...sched,
+                            {
+                              label: `Installment ${sched.length + 1}`,
+                              due_date: addDays(30 * (sched.length + 1)),
+                              amount: Math.max(0, diff),
+                              status: 'Pending',
+                            },
+                          ]
+                          setForm((prev) => ({ ...prev, fee_schedule: next }))
+                        }}
+                        className="px-2.5 py-1 rounded bg-light-primary text-white font-bold hover:bg-light-primary-container cursor-pointer"
+                      >
+                        + Add Due Date
+                      </button>
+                    </div>
+                  </div>
+
+                  {sched.length > 0 && (
+                    <>
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span>
+                          Total Balance: <strong>₹{dueBal.toLocaleString('en-IN')}</strong> • Total Scheduled:{' '}
+                          <strong className="font-mono">₹{schedTotal.toLocaleString('en-IN')}</strong>
+                        </span>
+                        {diff === 0 ? (
+                          <span className="text-emerald-700 font-bold flex items-center gap-1">
+                            <span className="material-symbols-outlined text-[14px]">check_circle</span>
+                            100% Scheduled &amp; Reconciled
+                          </span>
+                        ) : (
+                          <span className="text-amber-700 font-bold">
+                            Unallocated: ₹{diff.toLocaleString('en-IN')}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex flex-col gap-2">
+                        {sched.map((item, idx) => (
+                          <div key={idx} className="grid grid-cols-12 gap-2 items-center bg-white p-2 rounded border border-light-outline-variant">
+                            <span className="col-span-1 text-center font-mono text-[11px] text-light-on-surface-variant">
+                              {idx + 1}
+                            </span>
+                            <input
+                              type="text"
+                              value={item.label || ''}
+                              onChange={(e) => {
+                                const next = sched.map((r, i) => (i === idx ? { ...r, label: e.target.value } : r))
+                                setForm({ ...form, fee_schedule: next })
+                              }}
+                              placeholder="Installment label"
+                              className="col-span-4 px-2 py-1 text-xs rounded border border-light-outline-variant"
+                            />
+                            <input
+                              type="date"
+                              value={item.due_date || ''}
+                              onChange={(e) => {
+                                const next = sched.map((r, i) => (i === idx ? { ...r, due_date: e.target.value } : r))
+                                setForm({ ...form, fee_schedule: next, due_date: next[0]?.due_date || form.due_date })
+                              }}
+                              className="col-span-3 px-2 py-1 text-xs rounded border border-light-outline-variant"
+                            />
+                            <input
+                              type="number"
+                              min="0"
+                              value={item.amount ?? 0}
+                              onChange={(e) => {
+                                const next = sched.map((r, i) =>
+                                  i === idx ? { ...r, amount: Number(e.target.value) || 0 } : r
+                                )
+                                setForm({ ...form, fee_schedule: next })
+                              }}
+                              className="col-span-3 px-2 py-1 text-xs font-mono font-bold rounded border border-light-outline-variant"
+                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setForm({ ...form, fee_schedule: sched.filter((_, i) => i !== idx) })
+                              }
+                              className="col-span-1 text-rose-600 hover:text-rose-800 flex justify-center cursor-pointer"
+                            >
+                              <span className="material-symbols-outlined text-[16px]">delete</span>
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </div>
+              )
+            })()}
           </div>
         )}
 
@@ -2978,55 +3121,6 @@ export function StudentAdmissionWizard({ currentUser, initialMode = 'list', pres
                 </table>
               </div>
             </div>
-
-            {/* C. Terms & Conditions (23) */}
-            <div>
-              <h3 className="text-xs font-bold mb-1.5">C. Terms &amp; Conditions (23 Clauses)</h3>
-              <div className="h-44 overflow-y-auto border border-light-outline-variant rounded p-3 bg-light-surface-container-low/40 text-[11px] space-y-1">
-                {TERMS_AND_CONDITIONS_23.map((term, i) => (
-                  <p key={i} className="text-light-on-surface-variant">{term}</p>
-                ))}
-              </div>
-              <label className="mt-2 inline-flex items-start gap-2 text-xs font-semibold cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={form.terms_accepted}
-                  onChange={(e) => setForm({ ...form, terms_accepted: e.target.checked })}
-                  className="mt-0.5"
-                />
-                <span>
-                  I have read and understood all the above Terms &amp; Conditions. I agree to follow them during my course period at Bixcel Institute of Technologies Pvt. Ltd. <span className="text-red-500">*</span>
-                </span>
-              </label>
-              {errors.terms_accepted && <div className="text-[11px] text-red-600 mt-0.5">{errors.terms_accepted}</div>}
-            </div>
-
-            {/* D. Student & Counsellor Signatures */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2 border-t border-light-outline-variant">
-              <SignatureField
-                label="Student Signature"
-                required
-                value={form.student_signature}
-                onChange={(val) => setForm({ ...form, student_signature: val })}
-                error={errors.student_signature}
-              />
-
-              <div>
-                <label className="block text-xs font-semibold mb-1">Declaration Date</label>
-                <input
-                  type="date"
-                  value={form.declaration_date}
-                  onChange={(e) => setForm({ ...form, declaration_date: e.target.value })}
-                  className="w-full px-3 py-1.5 text-xs rounded border border-light-outline-variant bg-white"
-                />
-              </div>
-
-              <SignatureField
-                label="Counsellor's Signature"
-                value={form.counsellor_signature}
-                onChange={(val) => setForm({ ...form, counsellor_signature: val })}
-              />
-            </div>
           </div>
         )}
 
@@ -3102,12 +3196,11 @@ export function StudentAdmissionWizard({ currentUser, initialMode = 'list', pres
               {/* 6. Emergency, Documents & Terms */}
               <div className="border border-light-outline-variant rounded p-3 flex flex-col gap-1">
                 <div className="flex items-center justify-between border-b pb-1 mb-1">
-                  <strong className="text-light-primary">6. Emergency, Docs &amp; Terms</strong>
+                  <strong className="text-light-primary">6. Emergency &amp; Documents</strong>
                   <button type="button" onClick={() => setCurrentStep(7)} className="text-light-primary hover:underline text-[11px] font-bold cursor-pointer">Edit</button>
                 </div>
                 <span><strong>Emergency:</strong> {form.emergency_name} ({form.emergency_contact})</span>
                 <span><strong>Documents Uploaded:</strong> {form.documents.filter((d) => d.file_name).length} / {form.documents.length}</span>
-                <span><strong>Terms &amp; Conditions:</strong> {form.terms_accepted ? 'Accepted ✓' : 'Not Accepted'}</span>
               </div>
             </div>
           </div>
