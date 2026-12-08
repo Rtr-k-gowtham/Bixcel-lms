@@ -53,17 +53,18 @@ export function AdmissionPrintableA4({ data, onBack }) {
         </div>
       </div>
 
-      {/* A4 Sheet */}
-      <div className="bg-white text-slate-900 border border-slate-300 shadow-sm mx-auto w-full max-w-[210mm] p-6 sm:p-8 print:border-0 print:shadow-none print:p-0 print:max-w-none text-[11px] leading-relaxed">
+      {/* A4 Sheet — PAGE 1 */}
+      <div className="bg-white text-slate-900 border border-slate-300 shadow-sm mx-auto w-full max-w-[210mm] min-h-[297mm] p-6 sm:p-8 print:border-0 print:shadow-none print:p-0 print:max-w-none print:min-h-0 text-[11px] leading-relaxed flex flex-col justify-between">
+        <div>
         {/* Header */}
         <div className="flex items-start justify-between border-b-2 border-slate-900 pb-3 mb-4 gap-4">
-          <div className="flex items-center gap-3">
-            <img src="/bixcel-mark.png" alt="Bixcel" className="h-12 w-12 object-contain" />
+          <div className="flex flex-col gap-1.5">
+            <img src="/bixcel-logo.png" alt="Bixcel Institute" className="h-11 w-auto max-w-[200px] object-contain object-left" />
             <div>
-              <h1 className="text-base font-extrabold uppercase tracking-wide text-slate-900">
+              <h1 className="text-sm font-extrabold uppercase tracking-wide text-slate-900">
                 Bixcel Institute of Technologies Pvt. Ltd.
               </h1>
-              <p className="text-[11px] font-semibold text-slate-600 uppercase tracking-wider">
+              <p className="text-[10.5px] font-semibold text-slate-600 uppercase tracking-wider">
                 Student Admission &amp; Enrollment Form
               </p>
               <div className="flex flex-wrap gap-x-4 gap-y-0.5 mt-1 text-[10px] font-mono text-slate-700">
@@ -321,49 +322,85 @@ export function AdmissionPrintableA4({ data, onBack }) {
             ))}
           </div>
         </section>
+        </div>
 
-        {/* Terms & Declaration */}
-        <section className="border-t border-slate-300 pt-2.5 mt-3">
-          <h2 className="font-bold uppercase text-[10px] tracking-wider mb-1">
-            7. Terms &amp; Conditions &amp; Student Declaration
-          </h2>
-          <div className="text-[8.5px] text-slate-600 grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-0.5 mb-2.5">
-            {TERMS_AND_CONDITIONS_23.map((term, i) => (
-              <p key={i}>{term}</p>
-            ))}
+        {/* Page 1 Footer */}
+        <div className="border-t border-slate-300 pt-2 mt-4 flex items-center justify-between text-[9.5px] text-slate-500">
+          <span>Bixcel Institute of Technologies Pvt. Ltd. • Student Enrollment Record</span>
+          <span className="font-mono font-semibold">Page 1 of 2</span>
+        </div>
+      </div>
+
+      {/* A4 Sheet — PAGE 2 (Terms & Conditions + Student Declaration) */}
+      <div
+        className="bg-white text-slate-900 border border-slate-300 shadow-sm mx-auto w-full max-w-[210mm] min-h-[297mm] p-6 sm:p-8 print:border-0 print:shadow-none print:p-0 print:max-w-none print:min-h-0 print:break-before-page text-[11px] leading-relaxed flex flex-col justify-between"
+        style={{ pageBreakBefore: 'always' }}
+      >
+        <div>
+          {/* Page 2 Header with Full Logo */}
+          <div className="flex items-center justify-between border-b-2 border-slate-900 pb-3 mb-4 gap-4">
+            <img src="/bixcel-logo.png" alt="Bixcel Institute" className="h-10 w-auto max-w-[180px] object-contain object-left" />
+            <div className="text-right text-[10px] font-mono text-slate-700">
+              <div className="font-bold text-slate-900 text-xs uppercase">Terms &amp; Student Declaration</div>
+              <div>Admission No: <strong>{data.admission_no}</strong> • Student: <strong>{data.full_name || '—'}</strong></div>
+            </div>
           </div>
-          <p className="text-[10.5px] font-semibold text-slate-800 border border-slate-300 bg-slate-50 p-2 mb-3">
+
+          {/* 7. Terms & Conditions (23 Clauses) */}
+          <section className="mb-5">
+            <h2 className="bg-slate-100 border border-slate-300 px-3 py-1.5 font-bold uppercase text-[11px] tracking-wider mb-3">
+              7. Terms &amp; Conditions (23 Clauses)
+            </h2>
+            <div className="text-[11px] leading-relaxed text-slate-800 space-y-1.5">
+              {TERMS_AND_CONDITIONS_23.map((term, i) => (
+                <p key={i}>{term}</p>
+              ))}
+            </div>
+          </section>
+        </div>
+
+        {/* Student Declaration & Signatures */}
+        <section className="border-t-2 border-slate-300 pt-4 mt-4">
+          <h3 className="font-bold uppercase text-[10.5px] tracking-wider mb-2 text-slate-900">
+            Student Declaration &amp; Authorization
+          </h3>
+          <p className="text-[11px] font-semibold text-slate-800 border border-slate-300 bg-slate-50 p-3 rounded mb-5">
             &ldquo;I have read and understood all the above Terms &amp; Conditions. I agree to follow them during my course period at Bixcel Institute of Technologies Pvt. Ltd.&rdquo;
             {data.terms_accepted_at && (
-              <span className="block text-[9.5px] font-mono text-slate-600 mt-0.5">
+              <span className="block text-[10px] font-mono text-slate-600 mt-1">
                 Accepted Timestamp: {data.terms_accepted_at}
               </span>
             )}
           </p>
 
-          <div className="grid grid-cols-3 gap-4 items-end pt-2">
+          <div className="grid grid-cols-3 gap-6 items-end pt-2 mb-4">
             <div className="text-center">
-              <div className="h-12 flex items-center justify-center border-b border-slate-400 mb-1">
+              <div className="h-14 flex items-center justify-center border-b border-slate-400 mb-1.5">
                 {data.student_signature && (
-                  <img src={data.student_signature} alt="Student Signature" className="max-h-11 object-contain" />
+                  <img src={data.student_signature} alt="Student Signature" className="max-h-12 object-contain" />
                 )}
               </div>
-              <span className="text-[10px] font-semibold">Student Signature</span>
+              <span className="text-[10.5px] font-semibold">Student Signature</span>
             </div>
             <div className="text-center">
-              <div className="h-12 flex items-end justify-center border-b border-slate-400 mb-1 pb-1 font-mono text-[10px]">
+              <div className="h-14 flex items-end justify-center border-b border-slate-400 mb-1.5 pb-1 font-mono text-[11px]">
                 {data.declaration_date || '—'}
               </div>
-              <span className="text-[10px] font-semibold">Declaration Date</span>
+              <span className="text-[10.5px] font-semibold">Declaration Date</span>
             </div>
             <div className="text-center">
-              <div className="h-12 flex items-center justify-center border-b border-slate-400 mb-1">
+              <div className="h-14 flex items-center justify-center border-b border-slate-400 mb-1.5">
                 {data.counsellor_signature && (
-                  <img src={data.counsellor_signature} alt="Counsellor Signature" className="max-h-11 object-contain" />
+                  <img src={data.counsellor_signature} alt="Counsellor Signature" className="max-h-12 object-contain" />
                 )}
               </div>
-              <span className="text-[10px] font-semibold">Counsellor&apos;s Signature</span>
+              <span className="text-[10.5px] font-semibold">Counsellor&apos;s Signature</span>
             </div>
+          </div>
+
+          <div className="border-t border-slate-300 pt-2 flex items-center justify-between text-[9.5px] text-slate-500">
+            <span>Bixcel Institute of Technologies Pvt. Ltd. • Terms &amp; Declaration</span>
+            <span className="font-mono font-semibold">Page 2 of 2</span>
           </div>
         </section>
       </div>
