@@ -24,6 +24,7 @@ const getInitials = (name) => {
 
 export function FeeBalanceScreen({ onNavigate }) {
   const [ledgers, setLedgers] = useState([])
+  const [transactions, setTransactions] = useState([])
   const [loading, setLoading] = useState(false)
   const [search, setSearch] = useState('')
   const [bucketFilter, setBucketFilter] = useState('all')
@@ -91,9 +92,15 @@ export function FeeBalanceScreen({ onNavigate }) {
   const loadBalanceData = async () => {
     setLoading(true)
     try {
-      const res = await apiService.getBalanceReport()
-      if (res && res.data && Array.isArray(res.data.ledgers) && res.data.ledgers.length > 0) {
-        setLedgers(res.data.ledgers)
+      const [balRes, feesRes] = await Promise.allSettled([
+        apiService.getBalanceReport(),
+        apiService.getFees(),
+      ])
+      if (balRes.status === 'fulfilled' && balRes.value?.data?.ledgers?.length > 0) {
+        setLedgers(balRes.value.data.ledgers)
+      }
+      if (feesRes.status === 'fulfilled' && Array.isArray(feesRes.value?.data?.transactions)) {
+        setTransactions(feesRes.value.data.transactions)
       }
     } catch {
       // Fallback kept
@@ -423,7 +430,7 @@ export function FeeBalanceScreen({ onNavigate }) {
 
     setIsSubmitting(true)
     try {
-      await apiService.collectFeePayment({
+      const res = await apiService.collectFeePayment({
         student_id: collectTarget.student_id,
         total_amount: totAmt,
         amount: amt,
@@ -433,46 +440,66 @@ export function FeeBalanceScreen({ onNavigate }) {
         notes: collectNotes,
       })
 
-      // Update local ledger
-      setLedgers((prev) =>
-        prev.map((l) => {
-          if (l?.student_id === collectTarget.student_id) {
-            const newPaid = Number(l.paid_amount || 0) + amt
-            const newBal = Math.max(0, totAmt - newPaid)
-            return {
-              ...l,
-              total_amount: totAmt,
-              paid_amount: newPaid,
-              balance_due: newBal,
-              paid_pct: totAmt > 0 ? Math.round((newPaid / totAmt) * 100) : 100,
-              status: newBal <= 0 ? 'Paid' : 'Partial Payment',
-              is_overdue: newBal > 0 && l.is_overdue,
-            }
-          }
-          return l
-        })
-      )
+      const newPaid = Number(collectTarget.paid_amount || 0) + amt
+      const newBal = Math.max(0, totAmt - newPaid)
+      const updatedItem = {
+        ...collectTarget,
+        total_amount: totAmt,
+        paid_amount: newPaid,
+        balance_due: newBal,
+        paid_pct: totAmt > 0 ? Math.round((newPaid / totAmt) * 100) : 100,
+        status: newBal <= 0 ? 'Paid' : 'Partial Payment',
+        is_overdue: newBal > 0 && collectTarget.is_overdue,
+      }
 
-      showToast(`Payment of ₹${formatCurrency(amt)} recorded for ${collectTarget.student_name}.`)
-      setCollectTarget(null)
+      // Update local ledger & keep full-page profile live
+      setLedgers((prev) =>
+        prev.map((l) => (l?.student_id === collectTarget.student_id ? { ...l, ...updatedItem } : l))
+      )
+      setCollectTarget(updatedItem)
+      setCollectMode(newBal > 0 ? 'due' : 'custom')
+      setCollectAmount(newBal > 0 ? newBal : 0)
+      setCollectRef('')
+
+      if (res?.data?.transaction) {
+        setTransactions((prev) => [res.data.transaction, ...prev])
+      } else {
+        setTransactions((prev) => [
+          {
+            id: Date.now(),
+            txn_id: collectRef.trim() || `TXN-${Date.now().toString().slice(-4)}`,
+            receipt_no: `RCP-${Date.now().toString().slice(-4)}`,
+            student_id: collectTarget.student_id,
+            student_name: collectTarget.student_name,
+            course: collectTarget.track || 'Course',
+            batch: collectTarget.batch_code || '--',
+            payment_date: collectDate,
+            method: collectMethod,
+            amount: amt,
+            status: 'Success',
+            notes: collectNotes,
+          },
+          ...prev,
+        ])
+      }
+
+      showToast(`Payment of ₹${formatCurrency(amt)} recorded in ledger for ${collectTarget.student_name}.`)
     } catch {
       showToast(`Payment of ₹${formatCurrency(amt)} recorded locally for ${collectTarget.student_name}.`)
+      const newPaid = Number(collectTarget.paid_amount || 0) + amt
+      const newBal = Math.max(0, totAmt - newPaid)
+      const updatedItem = {
+        ...collectTarget,
+        total_amount: totAmt,
+        paid_amount: newPaid,
+        balance_due: newBal,
+        status: newBal <= 0 ? 'Paid' : 'Partial Payment',
+      }
       setLedgers((prev) =>
-        prev.map((l) => {
-          if (l?.student_id === collectTarget.student_id) {
-            const newPaid = Number(l.paid_amount || 0) + amt
-            const newBal = Math.max(0, Number(l.total_amount || 0) - newPaid)
-            return {
-              ...l,
-              paid_amount: newPaid,
-              balance_due: newBal,
-              status: newBal <= 0 ? 'Paid' : 'Partial Payment',
-            }
-          }
-          return l
-        })
+        prev.map((l) => (l?.student_id === collectTarget.student_id ? { ...l, ...updatedItem } : l))
       )
-      setCollectTarget(null)
+      setCollectTarget(updatedItem)
+      setCollectAmount(newBal > 0 ? newBal : 0)
     } finally {
       setIsSubmitting(false)
     }
@@ -568,6 +595,486 @@ export function FeeBalanceScreen({ onNavigate }) {
         </div>
       )}
 
+      {/* ========================================================= */}
+      {/* FULL-PAGE STUDENT FEES PROFILE & COLLECTION VIEW          */}
+      {/* ========================================================= */}
+      {collectTarget ? (() => {
+        const totalFee = Math.max(0, Number(collectTotalFee) || 0)
+        const paidSoFar = Number(collectTarget.paid_amount) || 0
+        const dueNow = Math.max(0, totalFee - paidSoFar)
+        const payNow = Math.max(0, Number(collectAmount) || 0)
+        const newRemaining = Math.max(0, dueNow - payNow)
+        const excessCredit = Math.max(0, payNow - dueNow)
+        const pctPaid = totalFee > 0 ? Math.min(100, Math.round((paidSoFar / totalFee) * 100)) : 100
+        const scheduleList = Array.isArray(collectTarget.fee_schedule) ? collectTarget.fee_schedule : []
+        const totalScheduledInst = scheduleList.reduce((s, x) => s + (Number(x.amount) || 0), 0)
+        const studentTxns = transactions.filter(
+          (t) =>
+            (t.student_id && collectTarget.student_id && t.student_id === collectTarget.student_id) ||
+            (t.student_name && collectTarget.student_name && t.student_name.toLowerCase() === collectTarget.student_name.toLowerCase())
+        )
+
+        return (
+          <div className="flex flex-col gap-4 animate-fadeIn">
+            {/* Top Navigation Header */}
+            <div className="rounded-xl border border-light-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface p-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setCollectTarget(null)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-light-outline-variant bg-white text-xs font-semibold text-light-on-surface hover:bg-light-surface-container-low cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[16px]">arrow_back</span>
+                  <span>Back to Fee Balance</span>
+                </button>
+                <div>
+                  <h1 className="font-title text-base font-bold text-light-on-surface flex items-center gap-2">
+                    <span className="material-symbols-outlined text-light-primary text-[20px]">
+                      account_balance_wallet
+                    </span>
+                    Student Fees Profile — {collectTarget.student_name}
+                  </h1>
+                  <p className="text-xs text-light-on-surface-variant">
+                    {collectTarget.student_id} • Invoice: {collectTarget.invoice_no || '--'} • Due Date: {collectTarget.due_date || '--'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setDemandNoticeTarget(collectTarget)}
+                  className="px-3 py-1.5 rounded-lg border border-light-outline-variant bg-white text-xs font-semibold hover:bg-light-surface-container-low inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[15px]">receipt_long</span>
+                  Demand Notice
+                </button>
+                {dueNow > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => handleOpenRemind(collectTarget)}
+                    className="px-3 py-1.5 rounded-lg border border-light-outline-variant bg-white text-xs font-semibold hover:bg-light-surface-container-low inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <span className="material-symbols-outlined text-[15px]">send</span>
+                    Send Reminder
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* 2-Column Full Page Layout */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+              {/* LEFT 7 COLS: Student Details + Total Fee Breakdown + Installments + Payment History */}
+              <div className="lg:col-span-7 flex flex-col gap-4">
+                {/* 1. Student Details Card */}
+                <div className="rounded-xl border border-light-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+                    <div className="flex items-center gap-3">
+                      <div className="w-12 h-12 rounded-full bg-light-primary/15 text-light-primary font-bold text-base flex items-center justify-center shrink-0">
+                        {getInitials(collectTarget.student_name || 'ST')}
+                      </div>
+                      <div>
+                        <div className="text-sm font-bold text-light-on-surface">{collectTarget.student_name}</div>
+                        <div className="font-mono text-xs text-light-on-surface-variant">
+                          {collectTarget.student_id} • {collectTarget.batch_code || '--'}
+                        </div>
+                      </div>
+                    </div>
+                    <span
+                      className={`px-2.5 py-1 rounded-full text-xs font-bold ${
+                        dueNow <= 0
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : 'bg-amber-100 text-amber-800'
+                      }`}
+                    >
+                      {dueNow <= 0 ? 'Fully Paid' : collectTarget.status || 'Partial / Pending'}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-light-outline-variant/60 text-xs">
+                    <div>
+                      <span className="text-[10px] text-light-on-surface-variant block uppercase font-semibold">Course / Track</span>
+                      <span className="font-semibold text-light-on-surface">{collectTarget.track || 'General'}</span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-light-on-surface-variant block uppercase font-semibold">Phone</span>
+                      <span className="font-mono">{collectTarget.phone || '--'}</span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-light-on-surface-variant block uppercase font-semibold">Email</span>
+                      <span className="truncate block">{collectTarget.email || '--'}</span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-light-on-surface-variant block uppercase font-semibold">Next Due Date</span>
+                      <span className="font-mono font-semibold">{collectTarget.due_date || '--'}</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 2. Total Fee Breakdown Card */}
+                <div className="rounded-xl border border-light-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface p-4 flex flex-col gap-3">
+                  <div className="flex items-center justify-between">
+                    <h2 className="font-title text-sm font-bold text-light-on-surface">Total Fee Breakdown</h2>
+                    <span className="text-xs font-bold text-light-primary">{pctPaid}% Collected</span>
+                  </div>
+                  <div className="w-full h-2 rounded-full bg-light-surface-container-high overflow-hidden">
+                    <div
+                      className="h-full bg-emerald-600 transition-all duration-300"
+                      style={{ width: `${pctPaid}%` }}
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <div className="p-2.5 rounded-lg bg-light-surface-container-low/60 border border-light-outline-variant">
+                      <div className="text-[10px] font-semibold text-light-on-surface-variant uppercase mb-1">
+                        Total Fee (Editable ₹)
+                      </div>
+                      <input
+                        type="number"
+                        min="0"
+                        value={collectTotalFee}
+                        onChange={(e) => setCollectTotalFee(e.target.value)}
+                        className="w-full px-2 py-1 text-xs font-mono font-bold rounded border border-light-outline-variant bg-white"
+                      />
+                    </div>
+                    <div className="p-2.5 rounded-lg bg-emerald-50/50 border border-emerald-200">
+                      <div className="text-[10px] font-semibold text-emerald-800 uppercase">Paid So Far</div>
+                      <div className="font-mono font-bold text-sm text-emerald-700 mt-1">
+                        ₹{formatCurrency(paidSoFar)}
+                      </div>
+                    </div>
+                    <div className="p-2.5 rounded-lg bg-rose-50/50 border border-rose-200">
+                      <div className="text-[10px] font-semibold text-rose-800 uppercase">Current Due</div>
+                      <div className="font-mono font-bold text-sm text-rose-600 mt-1">
+                        ₹{formatCurrency(dueNow)}
+                      </div>
+                    </div>
+                    <div className="p-2.5 rounded-lg bg-sky-50/50 border border-sky-200">
+                      <div className="text-[10px] font-semibold text-sky-900 uppercase">
+                        {excessCredit > 0 ? 'Advance Credit' : 'Balance After Pay'}
+                      </div>
+                      <div className="font-mono font-bold text-sm text-sky-800 mt-1">
+                        ₹{formatCurrency(excessCredit > 0 ? excessCredit : newRemaining)}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 3. Installment Breakdown Card */}
+                <div className="rounded-xl border border-light-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface overflow-hidden">
+                  <div className="px-4 py-3 border-b border-light-outline-variant bg-light-surface-container-low/40 flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="font-title text-sm font-bold text-light-on-surface">
+                      Installment Breakdown ({scheduleList.length})
+                    </h2>
+                    {scheduleList.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCollectMode('custom')
+                          setCollectAmount(totalScheduledInst || dueNow)
+                        }}
+                        className="px-2.5 py-1 rounded bg-light-primary text-white text-[11px] font-bold hover:bg-light-primary-container cursor-pointer"
+                      >
+                        Collect All Installments (₹{formatCurrency(totalScheduledInst || dueNow)})
+                      </button>
+                    )}
+                  </div>
+                  {scheduleList.length === 0 ? (
+                    <div className="p-4 text-xs text-light-on-surface-variant">
+                      No custom installment splits scheduled. You can collect the full due or any custom amount on the right.
+                    </div>
+                  ) : (
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead>
+                        <tr className="border-b border-light-outline-variant bg-light-surface-container-low/60 text-[10px] font-bold uppercase text-light-on-surface-variant">
+                          <th className="px-3.5 py-2">#</th>
+                          <th className="px-3 py-2">Installment</th>
+                          <th className="px-3 py-2">Due Date</th>
+                          <th className="px-3 py-2 text-right">Amount</th>
+                          <th className="px-3.5 py-2 text-right">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-light-outline-variant/60">
+                        {scheduleList.map((inst, idx) => (
+                          <tr key={idx} className="hover:bg-light-surface-container-low/30">
+                            <td className="px-3.5 py-2 font-mono text-light-on-surface-variant">{idx + 1}</td>
+                            <td className="px-3 py-2 font-semibold">{inst.label || `Installment ${idx + 1}`}</td>
+                            <td className="px-3 py-2 font-mono">{inst.due_date || '--'}</td>
+                            <td className="px-3 py-2 font-mono font-bold text-right">
+                              ₹{formatCurrency(inst.amount)}
+                            </td>
+                            <td className="px-3.5 py-2 text-right">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setCollectMode('custom')
+                                  setCollectAmount(Number(inst.amount) || 0)
+                                }}
+                                className="px-2.5 py-1 rounded border border-light-primary/40 text-light-primary text-[11px] font-semibold hover:bg-light-primary/10 cursor-pointer"
+                              >
+                                Collect This
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                </div>
+
+                {/* 4. All Student Payment History Card */}
+                <div className="rounded-xl border border-light-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface overflow-hidden">
+                  <div className="px-4 py-3 border-b border-light-outline-variant bg-light-surface-container-low/40 flex items-center justify-between">
+                    <h2 className="font-title text-sm font-bold text-light-on-surface">
+                      Student Payment History ({studentTxns.length})
+                    </h2>
+                    <span className="text-[11px] text-light-on-surface-variant">All recorded receipts</span>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead>
+                        <tr className="border-b border-light-outline-variant bg-light-surface-container-low/60 text-[10px] font-bold uppercase text-light-on-surface-variant">
+                          <th className="px-3.5 py-2">Date</th>
+                          <th className="px-3 py-2">Receipt / Ref</th>
+                          <th className="px-3 py-2">Method</th>
+                          <th className="px-3 py-2 text-right">Amount</th>
+                          <th className="px-3.5 py-2">Notes</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-light-outline-variant/60">
+                        {studentTxns.length === 0 ? (
+                          <tr>
+                            <td colSpan={5} className="px-4 py-6 text-center text-light-on-surface-variant">
+                              No payment receipts recorded yet for this student.
+                            </td>
+                          </tr>
+                        ) : (
+                          studentTxns.map((t, idx) => (
+                            <tr key={t.id || idx} className="hover:bg-light-surface-container-low/30">
+                              <td className="px-3.5 py-2 font-mono whitespace-nowrap">
+                                {String(t.payment_date || '').slice(0, 10) || '--'}
+                              </td>
+                              <td className="px-3 py-2 font-mono">
+                                <div className="font-bold text-light-primary">{t.receipt_no || '--'}</div>
+                                <div className="text-[10px] text-light-on-surface-variant">{t.txn_id || ''}</div>
+                              </td>
+                              <td className="px-3 py-2">{t.method || 'UPI'}</td>
+                              <td className="px-3 py-2 font-mono font-bold text-emerald-700 text-right">
+                                ₹{formatCurrency(t.amount)}
+                              </td>
+                              <td className="px-3.5 py-2 text-light-on-surface-variant truncate max-w-[180px]">
+                                {t.notes || '--'}
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+
+              {/* RIGHT 5 COLS: Collect Amount Panel */}
+              <div className="lg:col-span-5 rounded-xl border border-light-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface overflow-hidden shadow-xs">
+                <div className="px-5 py-3.5 bg-sidebar text-white flex items-center gap-2">
+                  <span className="material-symbols-outlined text-[20px] text-light-primary">payments</span>
+                  <div>
+                    <h3 className="font-title text-sm font-bold">Collect Payment</h3>
+                    <p className="text-[11px] text-white/75">Choose Due Amount or Custom Amount</p>
+                  </div>
+                </div>
+
+                <form onSubmit={handleConfirmCollect} className="p-5 flex flex-col gap-4">
+                  {/* Two Payment Options */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCollectMode('due')
+                        setCollectAmount(dueNow > 0 ? dueNow : 0)
+                      }}
+                      className={`p-3 rounded-lg border text-left transition-all ${
+                        collectMode === 'due'
+                          ? 'border-light-primary bg-light-primary/10 ring-1 ring-light-primary/40'
+                          : 'border-light-outline-variant bg-white hover:bg-light-surface-container-low/50'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-light-on-surface">1. Pay Due Amount</span>
+                        <span className="material-symbols-outlined text-[16px] text-light-primary">
+                          {collectMode === 'due' ? 'radio_button_checked' : 'radio_button_unchecked'}
+                        </span>
+                      </div>
+                      <div className="font-mono text-sm font-extrabold text-light-primary mt-1">
+                        ₹{formatCurrency(dueNow)}
+                      </div>
+                      <div className="text-[10px] text-light-on-surface-variant">Full outstanding balance</div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setCollectMode('custom')}
+                      className={`p-3 rounded-lg border text-left transition-all ${
+                        collectMode === 'custom'
+                          ? 'border-light-primary bg-light-primary/10 ring-1 ring-light-primary/40'
+                          : 'border-light-outline-variant bg-white hover:bg-light-surface-container-low/50'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-light-on-surface">2. Custom Amount</span>
+                        <span className="material-symbols-outlined text-[16px] text-light-primary">
+                          {collectMode === 'custom' ? 'radio_button_checked' : 'radio_button_unchecked'}
+                        </span>
+                      </div>
+                      <div className="text-xs font-bold text-light-on-surface mt-1">Partial or Extra</div>
+                      <div className="text-[10px] text-light-on-surface-variant">Any custom ₹ amount</div>
+                    </button>
+                  </div>
+
+                  {/* Amount Input + Chips */}
+                  <div>
+                    <div className="flex flex-wrap items-center justify-between gap-1 mb-1">
+                      <label className="font-label text-label-xs font-semibold text-light-on-surface">
+                        Collection Amount (₹) *
+                      </label>
+                      <div className="flex flex-wrap items-center gap-1 text-[10px]">
+                        {dueNow > 0 && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCollectMode('custom')
+                                setCollectAmount(Math.round(dueNow * 0.5))
+                              }}
+                              className="px-1.5 py-0.5 rounded bg-light-surface-container-high font-semibold"
+                            >
+                              50%
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCollectMode('custom')
+                                setCollectAmount(Math.round(dueNow * 0.25))
+                              }}
+                              className="px-1.5 py-0.5 rounded bg-light-surface-container-high font-semibold"
+                            >
+                              25%
+                            </button>
+                          </>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCollectMode('custom')
+                            setCollectAmount(5000)
+                          }}
+                          className="px-1.5 py-0.5 rounded bg-light-surface-container-high font-semibold"
+                        >
+                          ₹5,000
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCollectMode('custom')
+                            setCollectAmount(10000)
+                          }}
+                          className="px-1.5 py-0.5 rounded bg-light-surface-container-high font-semibold"
+                        >
+                          ₹10,000
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCollectMode('custom')
+                            setCollectAmount(20000)
+                          }}
+                          className="px-1.5 py-0.5 rounded bg-light-surface-container-high font-semibold"
+                        >
+                          ₹20,000
+                        </button>
+                      </div>
+                    </div>
+                    <input
+                      type="number"
+                      required
+                      min="1"
+                      readOnly={collectMode === 'due' && dueNow > 0}
+                      value={collectAmount}
+                      onChange={(e) => {
+                        setCollectMode('custom')
+                        setCollectAmount(e.target.value)
+                      }}
+                      className={`w-full px-3 py-2 rounded-lg font-mono text-base font-bold border border-light-outline-variant text-light-on-surface focus:outline-none focus:ring-1 focus:ring-light-primary ${
+                        collectMode === 'due' && dueNow > 0
+                          ? 'bg-light-surface-container-low/70'
+                          : 'bg-white dark:bg-dark-surface-container'
+                      }`}
+                    />
+                  </div>
+
+                  {/* Method, Date, Ref, Notes */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block font-label text-label-xs font-semibold mb-1">Payment Method *</label>
+                      <select
+                        value={collectMethod}
+                        onChange={(e) => setCollectMethod(e.target.value)}
+                        className="w-full px-3 py-1.5 rounded text-xs bg-white border border-light-outline-variant"
+                      >
+                        <option value="Bank Transfer">Bank Transfer / NEFT / IMPS</option>
+                        <option value="UPI">UPI (Google Pay, PhonePe, Paytm)</option>
+                        <option value="Credit Card">Credit Card / Debit Card</option>
+                        <option value="Cash">Cash Receipt</option>
+                        <option value="Cheque">Demand Draft / Cheque</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block font-label text-label-xs font-semibold mb-1">Payment Date</label>
+                      <input
+                        type="date"
+                        value={collectDate}
+                        onChange={(e) => setCollectDate(e.target.value)}
+                        className="w-full px-3 py-1.5 rounded text-xs bg-white border border-light-outline-variant"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-label text-label-xs font-semibold mb-1">Transaction Ref / Cheque #</label>
+                      <input
+                        type="text"
+                        value={collectRef}
+                        onChange={(e) => setCollectRef(e.target.value)}
+                        placeholder="Optional UTR / Ref #"
+                        className="w-full px-3 py-1.5 rounded-lg text-xs bg-white border border-light-outline-variant"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-label text-label-xs font-semibold mb-1">Notes / Remarks</label>
+                      <input
+                        type="text"
+                        value={collectNotes}
+                        onChange={(e) => setCollectNotes(e.target.value)}
+                        placeholder="e.g. Partial settlement"
+                        className="w-full px-3 py-1.5 rounded-lg text-xs bg-white border border-light-outline-variant"
+                      />
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={isSubmitting || payNow <= 0}
+                    className="w-full py-2.5 rounded-lg bg-light-primary text-white text-xs font-bold hover:bg-light-primary-container shadow-sm inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <span className="material-symbols-outlined text-[18px]">check_circle</span>
+                    <span>
+                      {isSubmitting ? 'Saving to Ledger...' : `Collect ₹${formatCurrency(payNow)} & Store in Ledger`}
+                    </span>
+                  </button>
+                </form>
+              </div>
+            </div>
+          </div>
+        )
+      })() : (
+      <>
       {/* Screen Header */}
       <section className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-2 border-b border-light-outline-variant dark:border-dark-outline-variant">
         <div>
@@ -1875,342 +2382,8 @@ export function FeeBalanceScreen({ onNavigate }) {
         </section>
       )}
 
-      {/* ========================================================= */}
-      {/* MODAL 1: Collect Payment Modal                            */}
-      {/* ========================================================= */}
-      {collectTarget && (() => {
-        const totalFee = Math.max(0, Number(collectTotalFee) || 0)
-        const paidSoFar = Number(collectTarget.paid_amount) || 0
-        const dueNow = Math.max(0, totalFee - paidSoFar)
-        const payNow = Math.max(0, Number(collectAmount) || 0)
-        const newRemaining = Math.max(0, dueNow - payNow)
-        const excessCredit = Math.max(0, payNow - dueNow)
-        const pctPaid = totalFee > 0 ? Math.min(100, Math.round((paidSoFar / totalFee) * 100)) : 100
-        const totalScheduledInst = Array.isArray(collectTarget.fee_schedule)
-          ? collectTarget.fee_schedule.reduce((s, x) => s + (Number(x.amount) || 0), 0)
-          : 0
-
-        return (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4 overflow-y-auto">
-            <div className="bg-light-surface dark:bg-dark-surface rounded-xl shadow-xl max-w-xl w-full border border-light-outline-variant dark:border-dark-outline-variant overflow-hidden animate-fade-in my-auto max-h-[92vh] flex flex-col">
-              <div className="flex items-center justify-between px-5 py-3.5 border-b border-light-outline-variant dark:border-dark-outline-variant bg-sidebar text-white shrink-0">
-                <div className="flex items-center gap-2.5">
-                  <span className="material-symbols-outlined text-[20px] text-light-primary">
-                    account_balance_wallet
-                  </span>
-                  <div>
-                    <h3 className="font-headline text-sm font-bold text-white">
-                      Student Fees Profile &amp; Payment Collection
-                    </h3>
-                    <p className="text-[11px] text-white/75">
-                      {collectTarget.invoice_no || collectTarget.student_id} • Due Date: {collectTarget.due_date || '--'}
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setCollectTarget(null)}
-                  className="text-white/80 hover:text-white cursor-pointer"
-                >
-                  <span className="material-symbols-outlined text-[20px]">close</span>
-                </button>
-              </div>
-
-              <form onSubmit={handleConfirmCollect} className="p-5 flex flex-col gap-4 overflow-y-auto">
-                {/* Student Profile Card */}
-                <div className="p-3.5 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant flex flex-wrap justify-between items-center gap-3">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-full bg-light-primary/15 text-light-primary font-bold text-sm flex items-center justify-center shrink-0">
-                      {getInitials(collectTarget.student_name || 'ST')}
-                    </div>
-                    <div>
-                      <div className="font-bold text-sm text-light-on-surface dark:text-dark-on-surface">
-                        {collectTarget.student_name}
-                      </div>
-                      <div className="font-mono text-[11px] text-light-on-surface-variant">
-                        {collectTarget.student_id} • {collectTarget.batch_code || '--'} • {collectTarget.track || 'General'}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="text-right">
-                    <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-light-primary/10 text-light-primary">
-                      {pctPaid}% Paid
-                    </span>
-                  </div>
-                </div>
-
-                {/* 4-Box Fee Profile Breakdown (Editable Total Fee) */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 p-3 rounded-lg bg-light-surface-container-low/60 border border-light-outline-variant">
-                  <div>
-                    <div className="text-[10px] font-semibold text-light-on-surface-variant uppercase mb-0.5">Total Fee (₹)</div>
-                    <input
-                      type="number"
-                      min="0"
-                      value={collectTotalFee}
-                      onChange={(e) => setCollectTotalFee(e.target.value)}
-                      className="w-full px-2 py-0.5 text-xs font-mono font-bold rounded border border-light-outline-variant bg-white"
-                      title="Edit total fee amount to receive"
-                    />
-                  </div>
-                  <div>
-                    <div className="text-[10px] font-semibold text-light-on-surface-variant uppercase">Paid so far</div>
-                    <div className="font-mono font-bold text-xs text-emerald-700 mt-0.5">₹{formatCurrency(paidSoFar)}</div>
-                  </div>
-                  <div>
-                    <div className="text-[10px] font-semibold text-light-on-surface-variant uppercase">Current Due</div>
-                    <div className="font-mono font-bold text-xs text-rose-600 mt-0.5">₹{formatCurrency(dueNow)}</div>
-                  </div>
-                  <div>
-                    <div className="text-[10px] font-semibold text-light-on-surface-variant uppercase">
-                      {excessCredit > 0 ? 'Advance Credit' : 'After Payment'}
-                    </div>
-                    <div className={`font-mono font-bold text-xs mt-0.5 ${excessCredit > 0 ? 'text-sky-700' : newRemaining > 0 ? 'text-amber-700' : 'text-emerald-700'}`}>
-                      ₹{formatCurrency(excessCredit > 0 ? excessCredit : newRemaining)}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Scheduled Installments if available */}
-                {Array.isArray(collectTarget.fee_schedule) && collectTarget.fee_schedule.length > 0 && (
-                  <div className="rounded-lg border border-light-outline-variant p-2.5 bg-sky-50/40">
-                    <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
-                      <span className="text-[11px] font-bold text-sky-900">
-                        Scheduled Installments (Click one or collect all together)
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCollectMode('custom')
-                          setCollectAmount(totalScheduledInst || dueNow)
-                        }}
-                        className="px-2 py-0.5 rounded bg-sky-600 text-white text-[10px] font-bold hover:bg-sky-700"
-                      >
-                        Collect All Installments (₹{formatCurrency(totalScheduledInst || dueNow)})
-                      </button>
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {collectTarget.fee_schedule.map((inst, idx) => (
-                        <button
-                          key={idx}
-                          type="button"
-                          onClick={() => {
-                            setCollectMode('custom')
-                            setCollectAmount(Number(inst.amount) || 0)
-                          }}
-                          className="px-2.5 py-1 rounded-md border border-sky-200 bg-white text-[11px] font-semibold text-sky-900 hover:bg-sky-100"
-                        >
-                          {inst.label || `Installment ${idx + 1}`}: ₹{formatCurrency(inst.amount)} ({inst.due_date})
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* TWO PAYMENT OPTIONS: 1) Pay Due Amount OR 2) Custom Amount */}
-                <div>
-                  <label className="block font-label text-label-xs font-bold text-light-on-surface uppercase tracking-wide mb-1.5">
-                    Select Payment Option
-                  </label>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCollectMode('due')
-                        setCollectAmount(dueNow > 0 ? dueNow : 0)
-                      }}
-                      className={`p-3 rounded-lg border text-left transition-all ${
-                        collectMode === 'due'
-                          ? 'border-light-primary bg-light-primary/10 ring-1 ring-light-primary/40'
-                          : 'border-light-outline-variant bg-white hover:bg-light-surface-container-low/50'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-light-on-surface">1. Pay Due Amount</span>
-                        <span className="material-symbols-outlined text-[16px] text-light-primary">
-                          {collectMode === 'due' ? 'radio_button_checked' : 'radio_button_unchecked'}
-                        </span>
-                      </div>
-                      <div className="font-mono text-sm font-extrabold text-light-primary mt-1">
-                        ₹{formatCurrency(dueNow)}
-                      </div>
-                      <div className="text-[10px] text-light-on-surface-variant">
-                        Settle full outstanding balance
-                      </div>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setCollectMode('custom')}
-                      className={`p-3 rounded-lg border text-left transition-all ${
-                        collectMode === 'custom'
-                          ? 'border-light-primary bg-light-primary/10 ring-1 ring-light-primary/40'
-                          : 'border-light-outline-variant bg-white hover:bg-light-surface-container-low/50'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-light-on-surface">2. Custom Amount</span>
-                        <span className="material-symbols-outlined text-[16px] text-light-primary">
-                          {collectMode === 'custom' ? 'radio_button_checked' : 'radio_button_unchecked'}
-                        </span>
-                      </div>
-                      <div className="text-xs font-bold text-light-on-surface mt-1">
-                        Any Partial or Extra Amount
-                      </div>
-                      <div className="text-[10px] text-light-on-surface-variant">
-                        Enter any custom ₹ amount to store in ledger
-                      </div>
-                    </button>
-                  </div>
-                </div>
-
-                {/* Amount Input (unlocked in Custom mode, or editable anytime) */}
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="font-label text-label-xs font-semibold text-light-on-surface dark:text-dark-on-surface">
-                      Collection Amount (₹) *
-                    </label>
-                    {collectMode === 'custom' && (
-                      <div className="flex items-center gap-1 text-[10px]">
-                        {dueNow > 0 && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => setCollectAmount(Math.round(dueNow * 0.5))}
-                              className="px-1.5 py-0.5 rounded bg-light-surface-container-high font-semibold"
-                            >
-                              50%
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setCollectAmount(Math.round(dueNow * 0.25))}
-                              className="px-1.5 py-0.5 rounded bg-light-surface-container-high font-semibold"
-                            >
-                              25%
-                            </button>
-                          </>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => setCollectAmount(5000)}
-                          className="px-1.5 py-0.5 rounded bg-light-surface-container-high font-semibold"
-                        >
-                          ₹5,000
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setCollectAmount(10000)}
-                          className="px-1.5 py-0.5 rounded bg-light-surface-container-high font-semibold"
-                        >
-                          ₹10,000
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setCollectAmount(20000)}
-                          className="px-1.5 py-0.5 rounded bg-light-surface-container-high font-semibold"
-                        >
-                          ₹20,000
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                  <input
-                    type="number"
-                    required
-                    min="1"
-                    readOnly={collectMode === 'due' && dueNow > 0}
-                    value={collectAmount}
-                    onChange={(e) => {
-                      setCollectMode('custom')
-                      setCollectAmount(e.target.value)
-                    }}
-                    className={`w-full px-3 py-2 rounded-lg font-mono text-[15px] font-bold border border-light-outline-variant text-light-on-surface focus:outline-none focus:ring-1 focus:ring-light-primary ${
-                      collectMode === 'due' && dueNow > 0
-                        ? 'bg-light-surface-container-low/70'
-                        : 'bg-white dark:bg-dark-surface-container'
-                    }`}
-                  />
-                </div>
-
-                {/* Payment Method, Date, Ref & Notes */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block font-label text-label-xs font-semibold text-light-on-surface mb-1">
-                      Payment Method *
-                    </label>
-                    <select
-                      value={collectMethod}
-                      onChange={(e) => setCollectMethod(e.target.value)}
-                      className="w-full px-3 py-1.5 rounded font-body text-body-sm bg-white border border-light-outline-variant text-light-on-surface"
-                    >
-                      <option value="Bank Transfer">Bank Transfer / NEFT / IMPS</option>
-                      <option value="UPI">UPI (Google Pay, PhonePe, Paytm)</option>
-                      <option value="Credit Card">Credit Card / Debit Card</option>
-                      <option value="Cash">Cash Receipt</option>
-                      <option value="Cheque">Demand Draft / Cheque</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block font-label text-label-xs font-semibold text-light-on-surface mb-1">
-                      Payment Date
-                    </label>
-                    <input
-                      type="date"
-                      value={collectDate}
-                      onChange={(e) => setCollectDate(e.target.value)}
-                      className="w-full px-3 py-1.5 rounded font-body text-body-sm bg-white border border-light-outline-variant text-light-on-surface"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block font-label text-label-xs font-semibold text-light-on-surface mb-1">
-                      Transaction Ref / Cheque No.
-                    </label>
-                    <input
-                      type="text"
-                      value={collectRef}
-                      onChange={(e) => setCollectRef(e.target.value)}
-                      placeholder="Optional UTR / Ref #"
-                      className="w-full px-3 py-1.5 rounded-lg font-body text-body-sm bg-white border border-light-outline-variant text-light-on-surface"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block font-label text-label-xs font-semibold text-light-on-surface mb-1">
-                      Notes / Remarks
-                    </label>
-                    <input
-                      type="text"
-                      value={collectNotes}
-                      onChange={(e) => setCollectNotes(e.target.value)}
-                      placeholder="e.g. Partial settlement"
-                      className="w-full px-3 py-1.5 rounded-lg font-body text-body-sm bg-white border border-light-outline-variant text-light-on-surface"
-                    />
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-end gap-2 pt-3 border-t border-light-outline-variant">
-                  <button
-                    type="button"
-                    onClick={() => setCollectTarget(null)}
-                    className="px-3.5 py-1.5 rounded-lg border border-light-outline-variant font-label text-label-sm text-light-on-surface hover:bg-light-surface-container-low cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={isSubmitting || payNow <= 0}
-                    className="px-4 py-1.5 rounded-lg bg-light-primary text-light-on-primary font-label text-label-sm font-semibold hover:bg-light-primary-container shadow-sm inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                  >
-                    <span className="material-symbols-outlined text-[16px]">check_circle</span>
-                    <span>{isSubmitting ? 'Saving to Ledger...' : `Collect ₹${formatCurrency(payNow)} & Store in Ledger`}</span>
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>
-        )
-      })()}
+      </>
+      )}
 
       {/* ========================================================= */}
       {/* MODAL 2: Send Dues Reminder Modal                         */}
