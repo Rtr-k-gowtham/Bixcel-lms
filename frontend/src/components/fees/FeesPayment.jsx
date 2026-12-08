@@ -1377,6 +1377,44 @@ export function FeesPayment({ onNavigate }) {
                 </table>
               </div>
 
+              {/* Scheduled Installments / Fee Scheduler Breakdown in Receipt */}
+              {(() => {
+                const matchedLedger = ledgers.find((l) => l.student_id === viewingReceipt.student_id)
+                const receiptSchedule = Array.isArray(viewingReceipt.fee_schedule) && viewingReceipt.fee_schedule.length > 0
+                  ? viewingReceipt.fee_schedule
+                  : (Array.isArray(matchedLedger?.fee_schedule) ? matchedLedger.fee_schedule : [])
+                if (receiptSchedule.length === 0) return null
+                return (
+                  <div className="border border-light-outline-variant dark:border-dark-outline-variant rounded overflow-hidden">
+                    <div className="px-3.5 py-1.5 bg-light-surface-container-low dark:bg-dark-surface-container/60 border-b border-light-outline-variant text-xs font-bold text-light-on-surface">
+                      Fee Payment Schedule (Remaining Installments)
+                    </div>
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead>
+                        <tr className="border-b border-light-outline-variant/70 text-[10px] uppercase text-light-on-surface-variant bg-light-surface-container-low/30">
+                          <th className="px-3.5 py-1.5">#</th>
+                          <th className="px-3 py-1.5">Installment</th>
+                          <th className="px-3 py-1.5">Due Date</th>
+                          <th className="px-3.5 py-1.5 text-right">Amount</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-light-outline-variant/60">
+                        {receiptSchedule.map((inst, idx) => (
+                          <tr key={idx}>
+                            <td className="px-3.5 py-1.5 font-mono">{idx + 1}</td>
+                            <td className="px-3 py-1.5 font-medium">{inst.label || `Installment ${idx + 1}`}</td>
+                            <td className="px-3 py-1.5 font-mono">{inst.due_date || '--'}</td>
+                            <td className="px-3.5 py-1.5 text-right font-mono font-semibold">
+                              ₹{Number(inst.amount || 0).toLocaleString()}.00
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )
+              })()}
+
               {/* Footer */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 text-body-xs text-light-on-surface-variant border-t border-light-outline-variant">
                 <div>

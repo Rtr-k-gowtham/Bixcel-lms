@@ -271,6 +271,37 @@ export function AdmissionPrintableA4({ data, onBack }) {
           </div>
         </section>
 
+        {/* Fee Installment Schedule if configured */}
+        {Array.isArray(data.fee_schedule) && data.fee_schedule.length > 0 && (
+          <section className="mb-3">
+            <h2 className="bg-slate-100 border border-slate-300 px-2.5 py-1 font-bold uppercase text-[10px] tracking-wider mb-1.5">
+              5B. Scheduled Installment Plan
+            </h2>
+            <table className="w-full border-collapse border border-slate-300 text-[10.5px]">
+              <thead>
+                <tr className="bg-slate-50">
+                  <th className="border border-slate-300 p-1.5 text-center w-8">#</th>
+                  <th className="border border-slate-300 p-1.5 text-left">Installment</th>
+                  <th className="border border-slate-300 p-1.5 text-center">Due Date</th>
+                  <th className="border border-slate-300 p-1.5 text-right">Amount (INR)</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.fee_schedule.map((inst, idx) => (
+                  <tr key={idx}>
+                    <td className="border border-slate-300 p-1.5 text-center font-mono">{idx + 1}</td>
+                    <td className="border border-slate-300 p-1.5">{inst.label || `Installment ${idx + 1}`}</td>
+                    <td className="border border-slate-300 p-1.5 text-center font-mono">{inst.due_date || '—'}</td>
+                    <td className="border border-slate-300 p-1.5 text-right font-mono font-semibold">
+                      ₹{formatMoney(inst.amount)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        )}
+
         {/* 7. Emergency Contact & Documents */}
         <section className="mb-3">
           <h2 className="bg-slate-100 border border-slate-300 px-2.5 py-1 font-bold uppercase text-[10px] tracking-wider mb-1.5">
