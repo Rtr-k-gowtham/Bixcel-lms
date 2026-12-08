@@ -415,6 +415,8 @@ export function StudentManagement({ onOpenAdmissionWizard }) {
         </div>
       )}
 
+      {!showAddModal && (
+        <>
       {/* Screen Header */}
       <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-light-surface-container-lowest dark:bg-dark-surface-bright border border-light-outline-variant dark:border-dark-outline-variant p-3 rounded-md shadow-xs">
         <div className="flex flex-col gap-0.5">
@@ -823,38 +825,40 @@ export function StudentManagement({ onOpenAdmissionWizard }) {
           </div>
         </div>
       </div>
+        </>
+      )}
 
       {/* ===================================================================== */}
-      {/* MODAL: DIRECT ADD STUDENT MODAL                                       */}
+      {/* ADD NEW STUDENT — FULL DEDICATED PAGE VIEW                            */}
       {/* ===================================================================== */}
       {showAddModal && (
-        <div className="fixed inset-0 z-50 bg-sidebar/60 backdrop-blur-xs flex items-center justify-center p-3 animate-fadeIn">
-          <div className="bg-light-surface-container-lowest dark:bg-dark-surface-bright border border-light-outline-variant dark:border-dark-outline-variant rounded-md shadow-modal w-full max-w-4xl p-5 flex flex-col gap-3 max-h-[94vh] overflow-y-auto animate-in fade-in zoom-in-95 duration-150">
-            {/* Modal Header */}
-            <div className="flex items-center justify-between border-b border-light-outline-variant dark:border-dark-outline-variant pb-2.5">
-              <div className="flex items-center gap-2">
-                <span className="w-8 h-8 rounded-full bg-light-primary-tint dark:bg-dark-primary-tint text-light-primary flex items-center justify-center">
-                  <span className="material-symbols-outlined text-[18px]">person_add</span>
+        <div className="bg-light-surface-container-lowest dark:bg-dark-surface-bright border border-light-outline-variant dark:border-dark-outline-variant rounded-xl shadow-xs p-5 sm:p-6 flex flex-col gap-4 animate-fadeIn">
+          {/* Page Header */}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-light-outline-variant dark:border-dark-outline-variant pb-3.5">
+            <div className="flex items-center gap-3">
+              <span className="w-10 h-10 rounded-full bg-light-primary-tint dark:bg-dark-primary-tint text-light-primary flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-[20px]">person_add</span>
+              </span>
+              <div>
+                <h2 className="font-title text-[17px] font-bold text-light-on-surface dark:text-dark-on-surface">
+                  Add New Student — Student Master Registration
+                </h2>
+                <span className="text-xs text-light-on-surface-variant block">
+                  Complete student personal, professional &amp; educational registration (auto-syncs to Admission Wizard)
                 </span>
-                <div>
-                  <h3 className="font-title text-[15px] font-bold text-light-on-surface dark:text-dark-on-surface">
-                    Add New Student
-                  </h3>
-                  <span className="text-[11px] text-light-on-surface-variant block">
-                    Complete student personal, professional &amp; educational registration (auto-syncs to Onboarding)
-                  </span>
-                </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setShowAddModal(false)}
-                className="p-1 rounded text-light-on-surface-variant hover:text-light-on-surface hover:bg-light-surface-container-low cursor-pointer"
-              >
-                <span className="material-symbols-outlined text-[18px]">close</span>
-              </button>
             </div>
+            <button
+              type="button"
+              onClick={() => setShowAddModal(false)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-light-outline-variant text-xs font-semibold text-light-on-surface hover:bg-light-surface-container-low cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[16px]">arrow_back</span>
+              <span>Back to Student Directory</span>
+            </button>
+          </div>
 
-            <form onSubmit={handleCreateStudent} className="flex flex-col gap-4 text-xs">
+          <form onSubmit={handleCreateStudent} className="flex flex-col gap-4 text-xs">
               {/* Photo & Core Identity */}
               <div className="p-3 rounded bg-light-surface-container-low dark:bg-dark-surface-container border border-light-outline-variant flex flex-col sm:flex-row items-center gap-3">
                 <div className="flex flex-col items-center gap-1 shrink-0">
@@ -1292,7 +1296,6 @@ export function StudentManagement({ onOpenAdmissionWizard }) {
                 </button>
               </div>
             </form>
-          </div>
         </div>
       )}
 
