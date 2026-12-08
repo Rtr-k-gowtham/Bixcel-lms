@@ -140,6 +140,20 @@ class DatabaseBootstrapper
                 }
             }
 
+            // Batches: batch_name, department, batch_type (Online / Offline / Hybrid)
+            if ($db->tableExists('batches')) {
+                $forge = \Config\Database::forge();
+                if (!$db->fieldExists('batch_name', 'batches')) {
+                    $forge->addColumn('batches', ['batch_name' => ['type' => 'VARCHAR', 'constraint' => 150, 'null' => true]]);
+                }
+                if (!$db->fieldExists('department', 'batches')) {
+                    $forge->addColumn('batches', ['department' => ['type' => 'VARCHAR', 'constraint' => 150, 'null' => true]]);
+                }
+                if (!$db->fieldExists('batch_type', 'batches')) {
+                    $forge->addColumn('batches', ['batch_type' => ['type' => 'VARCHAR', 'constraint' => 30, 'default' => 'Offline']]);
+                }
+            }
+
             // Student Admissions Wizard tables
             if (!$db->tableExists('student_admissions')) {
                 $forge = \Config\Database::forge();

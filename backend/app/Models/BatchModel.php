@@ -12,6 +12,9 @@ class BatchModel extends Model
     protected $returnType = 'array';
     protected $allowedFields = [
         'batch_code',
+        'batch_name',
+        'department',
+        'batch_type',
         'track',
         'tutor_id',
         'tutor_name',

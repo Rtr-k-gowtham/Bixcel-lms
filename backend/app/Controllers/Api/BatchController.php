@@ -33,6 +33,8 @@ class BatchController extends BaseApiController
     {
         $search = $this->request->getGet('search');
         $course = $this->request->getGet('course');
+        $department = $this->request->getGet('department');
+        $type = $this->request->getGet('type');
         $status = $this->request->getGet('status');
 
         $batchModel = new BatchModel();
@@ -52,11 +54,16 @@ class BatchController extends BaseApiController
         foreach ($dbBatches as $b) {
             $bCode = $b['batch_code'];
             $enrolled = isset($studentCounts[$bCode]) ? $studentCounts[$bCode] : (int) ($b['enrolled_count'] ?? 0);
+            $dept = !empty($b['department']) ? $b['department'] : ($b['track'] ?? '');
+            $bName = !empty($b['batch_name']) ? $b['batch_name'] : ($b['track'] . ' (' . $bCode . ')');
+            $bType = !empty($b['batch_type']) ? $b['batch_type'] : 'Offline';
             $batches[] = [
                 'id' => (int) $b['id'],
                 'code' => $bCode,
-                'name' => $b['track'] . ' (' . $bCode . ')',
-                'course' => $b['track'],
+                'name' => $bName,
+                'department' => $dept,
+                'course' => $b['track'] ?: $dept,
+                'type' => $bType,
                 'start' => $b['start_date'] ?? date('Y-m-d'),
                 'end' => $b['end_date'] ?? date('Y-m-d', strtotime('+3 months')),
                 'enrolled' => $enrolled,
@@ -76,6 +83,8 @@ class BatchController extends BaseApiController
             $filtered = array_values(array_filter($filtered, static function ($b) use ($q) {
                 return str_contains(strtolower($b['code']), $q)
                     || str_contains(strtolower($b['name']), $q)
+                    || str_contains(strtolower($b['department']), $q)
+                    || str_contains(strtolower($b['type']), $q)
                     || str_contains(strtolower($b['course']), $q)
                     || str_contains(strtolower($b['primary_tutor']), $q)
                     || str_contains(strtolower($b['room']), $q);
@@ -84,6 +93,14 @@ class BatchController extends BaseApiController
 
         if (!empty($course) && $course !== 'all') {
             $filtered = array_values(array_filter($filtered, static fn($b) => $b['course'] === $course));
+        }
+
+        if (!empty($department) && $department !== 'all') {
+            $filtered = array_values(array_filter($filtered, static fn($b) => $b['department'] === $department));
+        }
+
+        if (!empty($type) && $type !== 'all') {
+            $filtered = array_values(array_filter($filtered, static fn($b) => strtolower($b['type']) === strtolower((string) $type)));
         }
 
         if (!empty($status) && $status !== 'all') {
@@ -126,11 +143,14 @@ class BatchController extends BaseApiController
             return $this->failNotFound('Batch not found.');
         }
 
+        $dept = !empty($b['department']) ? $b['department'] : ($b['track'] ?? '');
         $batch = [
             'id' => (int) $b['id'],
             'code' => $b['batch_code'],
-            'name' => $b['track'] . ' (' . $b['batch_code'] . ')',
-            'course' => $b['track'],
+            'name' => !empty($b['batch_name']) ? $b['batch_name'] : ($b['track'] . ' (' . $b['batch_code'] . ')'),
+            'department' => $dept,
+            'course' => $b['track'] ?: $dept,
+            'type' => !empty($b['batch_type']) ? $b['batch_type'] : 'Offline',
             'start' => $b['start_date'],
             'end' => $b['end_date'],
             'enrolled' => (int) $b['enrolled_count'],
@@ -155,20 +175,25 @@ class BatchController extends BaseApiController
     {
         $input = $this->getRequestData();
 
-        $courseName = !empty($input['course']) ? trim((string) $input['course']) : (!empty($input['name']) ? trim((string) $input['name']) : 'Web Development');
-        $code = !empty($input['code']) ? trim((string) $input['code']) : 'BIX-' . strtoupper(substr(preg_replace('/[^A-Za-z]/', '', $courseName), 0, 3)) . '-' . rand(10, 99);
+        $department = !empty($input['department']) ? trim((string) $input['department']) : (!empty($input['course']) ? trim((string) $input['course']) : 'General');
+        $batchName = !empty($input['name']) ? trim((string) $input['name']) : ($department . ' Batch');
+        $code = !empty($input['code']) ? trim((string) $input['code']) : 'BIX-' . strtoupper(substr(preg_replace('/[^A-Za-z]/', '', $batchName), 0, 3)) . '-' . rand(10, 99);
+        $batchType = !empty($input['type']) ? trim((string) $input['type']) : 'Offline';
 
         $now = date('Y-m-d H:i:s');
         $batchData = [
             'batch_code' => $code,
-            'track' => $courseName,
+            'batch_name' => $batchName,
+            'department' => $department,
+            'batch_type' => $batchType,
+            'track' => !empty($input['course']) ? trim((string) $input['course']) : $department,
             'tutor_id' => 'TUT-' . rand(101, 109),
             'tutor_name' => !empty($input['primary_tutor']) ? trim((string) $input['primary_tutor']) : 'Unassigned',
             'start_date' => !empty($input['start']) ? $input['start'] : date('Y-m-d'),
             'end_date' => !empty($input['end']) ? $input['end'] : date('Y-m-d', strtotime('+3 months')),
             'timing' => '09:00 AM - 01:00 PM',
             'classroom' => !empty($input['room']) ? trim((string) $input['room']) : 'Lab 101',
-            'capacity' => (int) ($input['capacity'] ?? 25),
+            'capacity' => (int) ($input['capacity'] ?? 30),
             'enrolled_count' => (int) ($input['enrolled'] ?? 0),
             'status' => $input['status'] ?? 'Active',
             'created_at' => $now,
@@ -181,8 +206,10 @@ class BatchController extends BaseApiController
         $responseData = [
             'id' => (int) $id,
             'code' => $code,
-            'name' => $courseName . ' (' . $code . ')',
-            'course' => $courseName,
+            'name' => $batchName,
+            'department' => $department,
+            'course' => $batchData['track'],
+            'type' => $batchType,
             'start' => $batchData['start_date'],
             'end' => $batchData['end_date'],
             'enrolled' => $batchData['enrolled_count'],
@@ -216,7 +243,14 @@ class BatchController extends BaseApiController
         }
 
         $update = [];
-        if (isset($input['course'])) $update['track'] = trim((string) $input['course']);
+        if (isset($input['name'])) $update['batch_name'] = trim((string) $input['name']);
+        if (isset($input['code'])) $update['batch_code'] = trim((string) $input['code']);
+        if (isset($input['department'])) {
+            $update['department'] = trim((string) $input['department']);
+            $update['track'] = $update['department'];
+        }
+        if (isset($input['type'])) $update['batch_type'] = trim((string) $input['type']);
+        if (isset($input['course']) && !isset($input['department'])) $update['track'] = trim((string) $input['course']);
         if (isset($input['primary_tutor'])) $update['tutor_name'] = trim((string) $input['primary_tutor']);
         if (isset($input['start'])) $update['start_date'] = $input['start'];
         if (isset($input['end'])) $update['end_date'] = $input['end'];
@@ -229,14 +263,17 @@ class BatchController extends BaseApiController
         $batchModel->update($batch['id'], $update);
 
         $merged = array_merge($batch, $update);
+        $dept = !empty($merged['department']) ? $merged['department'] : ($merged['track'] ?? '');
         return $this->respond([
             'status' => 'success',
             'message' => "Batch updated successfully.",
             'data' => [
                 'id' => (int) $merged['id'],
                 'code' => $merged['batch_code'],
-                'name' => $merged['track'] . ' (' . $merged['batch_code'] . ')',
-                'course' => $merged['track'],
+                'name' => !empty($merged['batch_name']) ? $merged['batch_name'] : ($merged['track'] . ' (' . $merged['batch_code'] . ')'),
+                'department' => $dept,
+                'course' => $merged['track'] ?: $dept,
+                'type' => !empty($merged['batch_type']) ? $merged['batch_type'] : 'Offline',
                 'start' => $merged['start_date'],
                 'end' => $merged['end_date'],
                 'enrolled' => (int) $merged['enrolled_count'],

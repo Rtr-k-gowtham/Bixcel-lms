@@ -1,23 +1,15 @@
 import React, { useState, useEffect, useMemo } from 'react'
 import { apiService } from '../../services/api'
 
-const CLASSROOM_OPTIONS = [
-  { name: 'Design Room 302', capacity: 28 },
-  { name: 'Studio Lab 204', capacity: 30 },
-  { name: 'Lab 101', capacity: 28 },
-  { name: 'Lab 102', capacity: 25 },
-  { name: 'Analytics Hub 105', capacity: 20 },
-  { name: 'Cybersecurity Lab 401', capacity: 24 },
+const FALLBACK_DEPARTMENTS = [
+  'Software Engineering',
+  'Data Science & AI',
+  'UI/UX & Product Design',
+  'Cloud & Cybersecurity',
+  'Business & Management',
 ]
 
-const COURSE_PRESETS = [
-  { name: 'UI/UX Product Design', duration: '45 Days', codePrefix: 'BIX-UX-26' },
-  { name: 'Graphic Design Master Course', duration: '52 Days', codePrefix: 'BIX-GD-26' },
-  { name: 'Full-Stack Web Engineering', duration: '90 Days', codePrefix: 'BIX-FS-26' },
-  { name: 'Data Science & Analytics', duration: '75 Days', codePrefix: 'BIX-DS-26' },
-  { name: 'Cloud & DevOps Engineering', duration: '60 Days', codePrefix: 'BIX-CLD-26' },
-  { name: 'Cybersecurity Operations', duration: '70 Days', codePrefix: 'BIX-SEC-26' },
-]
+const BATCH_TYPES = ['Online', 'Offline', 'Hybrid']
 
 const getInitials = (name) => {
   if (!name || typeof name !== 'string') return 'ST'
@@ -29,11 +21,11 @@ const getInitials = (name) => {
 export function BatchManagement() {
   const [batches, setBatches] = useState([])
   const [students, setStudents] = useState([])
-  const [coursesList, setCoursesList] = useState([])
-  const [tutorsList, setTutorsList] = useState([])
+  const [departmentsList, setDepartmentsList] = useState([])
   const [loading, setLoading] = useState(false)
   const [search, setSearch] = useState('')
-  const [courseFilter, setCourseFilter] = useState('all')
+  const [departmentFilter, setDepartmentFilter] = useState('all')
+  const [typeFilter, setTypeFilter] = useState('all')
   const [statusFilter, setStatusFilter] = useState('all')
   const [toast, setToast] = useState('')
 
@@ -43,14 +35,11 @@ export function BatchManagement() {
   const [formData, setFormData] = useState({
     name: '',
     code: '',
-    course: '',
+    department: '',
     start: new Date().toISOString().substring(0, 10),
     end: new Date(Date.now() + 75 * 86400000).toISOString().substring(0, 10),
-    capacity: 30,
-    room: 'Lab 101',
-    status: 'Enrolling',
-    primary_tutor: '',
-    co_tutor: 'Unassigned',
+    status: 'Active',
+    type: 'Offline',
   })
 
   // Student Allocation & Roster Modal State
@@ -70,11 +59,10 @@ export function BatchManagement() {
   const fetchAllData = async () => {
     setLoading(true)
     try {
-      const [batchesRes, studentsRes, coursesRes, tutorsRes] = await Promise.allSettled([
+      const [batchesRes, studentsRes, deptsRes] = await Promise.allSettled([
         apiService.getBatches(),
         apiService.getStudents(),
-        apiService.getCourses(),
-        apiService.getTutors(),
+        apiService.getDepartments(),
       ])
 
       if (batchesRes.status === 'fulfilled' && batchesRes.value?.data && Array.isArray(batchesRes.value.data)) {
@@ -89,12 +77,8 @@ export function BatchManagement() {
         setStudents([])
       }
 
-      if (coursesRes.status === 'fulfilled' && coursesRes.value?.data && Array.isArray(coursesRes.value.data)) {
-        setCoursesList(coursesRes.value.data)
-      }
-
-      if (tutorsRes.status === 'fulfilled' && tutorsRes.value?.data && Array.isArray(tutorsRes.value.data)) {
-        setTutorsList(tutorsRes.value.data)
+      if (deptsRes.status === 'fulfilled' && deptsRes.value?.data && Array.isArray(deptsRes.value.data)) {
+        setDepartmentsList(deptsRes.value.data.map((d) => d.name).filter(Boolean))
       }
     } catch (err) {
       console.warn('Error fetching batch data:', err)
@@ -103,25 +87,24 @@ export function BatchManagement() {
     }
   }
 
+  const availableDepartments = useMemo(() => {
+    return departmentsList.length > 0 ? departmentsList : FALLBACK_DEPARTMENTS
+  }, [departmentsList])
+
   // Handle Create / Edit Open
   const handleOpenCreate = () => {
     setEditingBatch(null)
-    const defaultCourse = coursesList[0]?.title || COURSE_PRESETS[0].name
-    const preset = COURSE_PRESETS.find((p) => p.name === defaultCourse)
-    const codePrefix = preset ? preset.codePrefix : 'BIX-BATCH'
-    const code = `${codePrefix}-${101 + batches.length}`
+    const defaultDept = availableDepartments[0] || 'Software Engineering'
+    const code = `BIX-${101 + batches.length}`
 
     setFormData({
-      name: `${defaultCourse} Cohort`,
+      name: '',
       code,
-      course: defaultCourse,
+      department: defaultDept,
       start: new Date().toISOString().substring(0, 10),
       end: new Date(Date.now() + 75 * 86400000).toISOString().substring(0, 10),
-      capacity: 30,
-      room: 'Lab 101',
-      status: 'Enrolling',
-      primary_tutor: tutorsList[0]?.name || 'Unassigned',
-      co_tutor: 'Unassigned',
+      status: 'Active',
+      type: 'Offline',
     })
     setShowModal(true)
   }
@@ -131,61 +114,50 @@ export function BatchManagement() {
     setFormData({
       name: batch.name || '',
       code: batch.code || '',
-      course: batch.course || '',
+      department: batch.department || batch.course || availableDepartments[0] || '',
       start: batch.start || new Date().toISOString().substring(0, 10),
       end: batch.end || new Date(Date.now() + 75 * 86400000).toISOString().substring(0, 10),
-      capacity: batch.capacity || 30,
-      room: batch.room || 'Lab 101',
-      status: batch.status || 'Enrolling',
-      primary_tutor: batch.primary_tutor || '',
-      co_tutor: batch.co_tutor || 'Unassigned',
+      status: batch.status || 'Active',
+      type: batch.type || 'Offline',
     })
     setShowModal(true)
-  }
-
-  // Course preset selection in form
-  const handleCourseChange = (courseName) => {
-    const preset = COURSE_PRESETS.find((p) => p.name === courseName)
-    const newCode = preset ? `${preset.codePrefix}-${String.fromCharCode(65 + batches.length)}` : formData.code
-    setFormData({
-      ...formData,
-      course: courseName,
-      name: `${courseName} Cohort`,
-      code: editingBatch ? formData.code : newCode,
-    })
   }
 
   // Save Batch (Create / Update)
   const handleSaveBatch = async (e) => {
     e.preventDefault()
-    if (!formData.name.trim() || !formData.course) {
-      alert('Please fill in the Batch Name and select a Course.')
+    if (!formData.name.trim() || !formData.code.trim() || !formData.department) {
+      alert('Please fill in Batch Name, Batch Code, and Department.')
       return
     }
 
     try {
+      const payload = {
+        name: formData.name.trim(),
+        code: formData.code.trim(),
+        department: formData.department,
+        course: formData.department,
+        start: formData.start,
+        end: formData.end,
+        status: formData.status,
+        type: formData.type,
+      }
+
       if (editingBatch) {
-        await apiService.updateBatch(editingBatch.id, formData).catch(() => null)
+        const res = await apiService.updateBatch(editingBatch.id, payload).catch(() => null)
+        const updated = res?.data ? res.data : { ...editingBatch, ...payload }
         setBatches((prev) =>
-          prev.map((b) => (b.id === editingBatch.id ? { ...b, ...formData } : b))
+          prev.map((b) => (b.id === editingBatch.id ? { ...b, ...updated } : b))
         )
-        setToast(`Batch ${formData.code} updated successfully.`)
+        setToast(`Batch ${payload.code} updated successfully.`)
       } else {
-        const payload = {
-          ...formData,
-          enrolled: 0,
-        }
-        const res = await apiService.createBatch(payload).catch(() => null)
+        const res = await apiService.createBatch({ ...payload, enrolled: 0 }).catch(() => null)
         if (res && res.data) {
           setBatches((prev) => [res.data, ...prev])
         } else {
-          const mockNew = {
-            id: Date.now(),
-            ...payload,
-          }
-          setBatches((prev) => [mockNew, ...prev])
+          setBatches((prev) => [{ id: Date.now(), ...payload, enrolled: 0 }, ...prev])
         }
-        setToast(`New batch ${formData.code} created successfully.`)
+        setToast(`New batch ${payload.code} created successfully.`)
       }
       setShowModal(false)
     } catch (err) {
@@ -367,18 +339,20 @@ export function BatchManagement() {
   const filteredBatches = useMemo(() => {
     return batches.filter((b) => {
       const q = search.toLowerCase()
+      const dept = b.department || b.course || ''
+      const bType = b.type || 'Offline'
       const matchesSearch =
         !q ||
         b.code?.toLowerCase().includes(q) ||
         b.name?.toLowerCase().includes(q) ||
-        b.course?.toLowerCase().includes(q) ||
-        b.primary_tutor?.toLowerCase().includes(q) ||
-        b.room?.toLowerCase().includes(q)
-      const matchesCourse = courseFilter === 'all' || b.course === courseFilter
+        dept.toLowerCase().includes(q) ||
+        bType.toLowerCase().includes(q)
+      const matchesDepartment = departmentFilter === 'all' || dept === departmentFilter
+      const matchesType = typeFilter === 'all' || bType.toLowerCase() === typeFilter.toLowerCase()
       const matchesStatus = statusFilter === 'all' || b.status === statusFilter
-      return matchesSearch && matchesCourse && matchesStatus
+      return matchesSearch && matchesDepartment && matchesType && matchesStatus
     })
-  }, [batches, search, courseFilter, statusFilter])
+  }, [batches, search, departmentFilter, typeFilter, statusFilter])
 
   // Aggregate metrics
   const totalBatchesCount = batches.length
@@ -405,9 +379,16 @@ export function BatchManagement() {
     }
   }
 
-  // Room capacity check for create modal
-  const selectedRoom = CLASSROOM_OPTIONS.find((r) => r.name === formData.room) || { capacity: 30 }
-  const roomExceeded = Number(formData.capacity) > selectedRoom.capacity
+  const getTypeBadge = (type) => {
+    switch ((type || 'Offline').toLowerCase()) {
+      case 'online':
+        return 'bg-light-primary/10 text-light-primary border border-light-primary/25'
+      case 'hybrid':
+        return 'bg-pending-container text-on-pending-container border border-pending/25'
+      default:
+        return 'bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface border border-light-outline-variant dark:border-dark-outline-variant'
+    }
+  }
 
   return (
     <div className="flex flex-col gap-4 w-full">
@@ -532,22 +513,36 @@ export function BatchManagement() {
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search Batch ID, course, tutor, room..."
+            placeholder="Search batch name, code, department, type..."
             className="w-full pl-8 pr-2 py-1 text-xs rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface placeholder:text-light-outline focus:outline-none focus:ring-1 focus:ring-light-primary"
           />
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
           <select
-            value={courseFilter}
-            onChange={(e) => setCourseFilter(e.target.value)}
-            aria-label="Course filter"
+            value={departmentFilter}
+            onChange={(e) => setDepartmentFilter(e.target.value)}
+            aria-label="Department filter"
             className="px-2 py-1 text-xs rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-bright text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:ring-1 focus:ring-light-primary"
           >
-            <option value="all">All Courses</option>
-            {COURSE_PRESETS.map((p) => (
-              <option key={p.name} value={p.name}>
-                {p.name}
+            <option value="all">All Departments</option>
+            {availableDepartments.map((dept) => (
+              <option key={dept} value={dept}>
+                {dept}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={typeFilter}
+            onChange={(e) => setTypeFilter(e.target.value)}
+            aria-label="Type filter"
+            className="px-2 py-1 text-xs rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-bright text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:ring-1 focus:ring-light-primary"
+          >
+            <option value="all">All Types</option>
+            {BATCH_TYPES.map((t) => (
+              <option key={t} value={t}>
+                {t}
               </option>
             ))}
           </select>
@@ -565,12 +560,13 @@ export function BatchManagement() {
             <option value="Completed">Completed</option>
           </select>
 
-          {(search || courseFilter !== 'all' || statusFilter !== 'all') && (
+          {(search || departmentFilter !== 'all' || typeFilter !== 'all' || statusFilter !== 'all') && (
             <button
               type="button"
               onClick={() => {
                 setSearch('')
-                setCourseFilter('all')
+                setDepartmentFilter('all')
+                setTypeFilter('all')
                 setStatusFilter('all')
               }}
               className="px-2 py-1 text-xs text-light-primary hover:underline font-medium"
@@ -586,12 +582,11 @@ export function BatchManagement() {
         <table className="w-full text-left border-collapse">
           <thead>
             <tr className="border-b border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low/70 dark:bg-dark-surface-container/70 text-[11px] font-semibold text-light-on-surface-variant dark:text-dark-on-surface-variant uppercase tracking-wider">
-              <th className="py-2 px-3 whitespace-nowrap">Batch ID</th>
-              <th className="py-2 px-3 whitespace-nowrap">Course Track</th>
-              <th className="py-2 px-3 whitespace-nowrap">Faculty Lead</th>
-              <th className="py-2 px-3 whitespace-nowrap">Schedule</th>
-              <th className="py-2 px-3 whitespace-nowrap">Venue / Classroom</th>
-              <th className="py-2 px-3 whitespace-nowrap">Enrolled / Capacity</th>
+              <th className="py-2 px-3 whitespace-nowrap">Code</th>
+              <th className="py-2 px-3 whitespace-nowrap">Batch Name</th>
+              <th className="py-2 px-3 whitespace-nowrap">Department</th>
+              <th className="py-2 px-3 whitespace-nowrap">Start → End Date</th>
+              <th className="py-2 px-3 whitespace-nowrap text-center">Type</th>
               <th className="py-2 px-3 whitespace-nowrap text-center">Status</th>
               <th className="py-2 px-3 whitespace-nowrap text-right">Actions</th>
             </tr>
@@ -599,7 +594,7 @@ export function BatchManagement() {
           <tbody className="divide-y divide-light-outline-variant/60 dark:divide-dark-outline-variant/60 text-xs">
             {filteredBatches.length === 0 ? (
               <tr>
-                <td colSpan="8" className="py-12 text-center text-light-on-surface-variant">
+                <td colSpan="7" className="py-12 text-center text-light-on-surface-variant">
                   <div className="flex flex-col items-center justify-center gap-1">
                     <span className="material-symbols-outlined text-[32px] opacity-40">workspaces</span>
                     <span className="font-semibold text-xs">No batches found</span>
@@ -609,7 +604,8 @@ export function BatchManagement() {
               </tr>
             ) : (
               filteredBatches.map((b) => {
-                const pct = b.capacity > 0 ? Math.round(((b.enrolled || 0) / b.capacity) * 100) : 0
+                const dept = b.department || b.course || 'General'
+                const bType = b.type || 'Offline'
                 return (
                   <tr
                     key={b.id || b.code}
@@ -627,72 +623,36 @@ export function BatchManagement() {
                       </div>
                     </td>
 
-                    {/* Course Track */}
+                    {/* Batch Name */}
                     <td className="py-2.5 px-3 whitespace-nowrap align-middle">
-                      <div className="flex flex-col">
-                        <span className="font-body text-xs font-semibold text-light-on-surface dark:text-dark-on-surface">
-                          {b.course}
-                        </span>
-                        {b.name && b.name !== b.course && (
-                          <span className="text-[10px] text-light-on-surface-variant truncate max-w-[180px]">
-                            {b.name}
-                          </span>
-                        )}
-                      </div>
+                      <span className="font-body text-xs font-semibold text-light-on-surface dark:text-dark-on-surface">
+                        {b.name}
+                      </span>
                     </td>
 
-                    {/* Faculty Lead */}
+                    {/* Department */}
                     <td className="py-2.5 px-3 whitespace-nowrap align-middle">
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-body text-xs font-medium text-light-on-surface dark:text-dark-on-surface">
-                          {b.primary_tutor || 'Unassigned'}
-                        </span>
-                        {b.co_tutor && b.co_tutor !== 'Unassigned' && (
-                          <span className="text-[10px] text-light-on-surface-variant font-normal">
-                            (+ {b.co_tutor})
-                          </span>
-                        )}
-                      </div>
+                      <span className="px-2 py-0.5 rounded bg-light-surface-container-low dark:bg-dark-surface-container text-[11px] font-medium text-light-on-surface dark:text-dark-on-surface">
+                        {dept}
+                      </span>
                     </td>
 
-                    {/* Schedule */}
+                    {/* Start -> End Date */}
                     <td className="py-2.5 px-3 whitespace-nowrap align-middle">
                       <span className="font-mono text-xs text-light-on-surface dark:text-dark-on-surface tabular-nums">
                         {b.start} → {b.end}
                       </span>
                     </td>
 
-                    {/* Venue / Classroom */}
-                    <td className="py-2.5 px-3 whitespace-nowrap align-middle">
-                      <span className="px-2 py-0.5 rounded bg-light-surface-container-low dark:bg-dark-surface-container text-[11px] font-medium text-light-on-surface-variant">
-                        {b.room || 'Lab 101'}
+                    {/* Type */}
+                    <td className="py-2.5 px-3 whitespace-nowrap align-middle text-center">
+                      <span
+                        className={`inline-flex items-center px-2 py-0.5 rounded-full font-label text-[10px] font-bold ${getTypeBadge(
+                          bType
+                        )}`}
+                      >
+                        {bType}
                       </span>
-                    </td>
-
-                    {/* Enrolled / Capacity */}
-                    <td className="py-2.5 px-3 whitespace-nowrap align-middle">
-                      <div className="flex flex-col gap-1 w-28">
-                        <div className="flex items-center justify-between tabular-nums">
-                          <span className="font-label text-[11px] font-semibold text-light-on-surface dark:text-dark-on-surface">
-                            {b.enrolled || 0} / {b.capacity}
-                          </span>
-                          <span className="font-label text-[10px] text-light-on-surface-variant">
-                            {pct}%
-                          </span>
-                        </div>
-                        <div className="w-full h-1.5 rounded-full bg-light-surface-container dark:bg-dark-surface-container overflow-hidden">
-                          <div
-                            className={`h-full rounded-full transition-all ${
-                              pct >= 100
-                                ? 'bg-overdue'
-                                : pct >= 80
-                                ? 'bg-light-primary dark:bg-dark-primary'
-                                : 'bg-success'
-                            }`}
-                            style={{ width: `${Math.min(100, pct)}%` }}
-                          />
-                        </div>
-                      </div>
                     </td>
 
                     {/* Status */}
@@ -1217,13 +1177,9 @@ export function BatchManagement() {
             {/* Modal Body Form */}
             <form onSubmit={handleSaveBatch} className="flex-1 overflow-y-auto p-6">
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-                {/* Left 8 Cols: Identity & Schedule */}
+                {/* Left 8 Cols: Core Batch Details */}
                 <div className="lg:col-span-8 flex flex-col gap-4">
-                  <div className="p-4 rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low/40 dark:bg-dark-surface-container/30 flex flex-col gap-3">
-                    <span className="font-label text-label-sm font-semibold uppercase text-light-on-surface-variant">
-                      Batch Identity &amp; Course Track
-                    </span>
-
+                  <div className="p-4 rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low/40 dark:bg-dark-surface-container/30 flex flex-col gap-3.5">
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <label className="flex flex-col gap-1">
                         <span className="font-label text-label-sm font-medium">Batch Name *</span>
@@ -1232,6 +1188,7 @@ export function BatchManagement() {
                           required
                           value={formData.name}
                           onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                          placeholder="e.g. Full-Stack Morning Cohort"
                           className="px-3 py-1.5 text-body-sm rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container focus:outline-none focus:ring-1 focus:ring-light-primary"
                         />
                       </label>
@@ -1243,37 +1200,35 @@ export function BatchManagement() {
                           required
                           value={formData.code}
                           onChange={(e) => setFormData({ ...formData, code: e.target.value })}
+                          placeholder="e.g. BIX-FS-101"
                           className="px-3 py-1.5 text-body-sm rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container font-mono text-mono-sm text-light-primary font-semibold focus:outline-none focus:ring-1 focus:ring-light-primary"
                         />
                       </label>
                     </div>
 
                     <label className="flex flex-col gap-1">
-                      <span className="font-label text-label-sm font-medium">Published Course Selection *</span>
+                      <span className="font-label text-label-sm font-medium">Department *</span>
                       <select
-                        value={formData.course}
-                        onChange={(e) => handleCourseChange(e.target.value)}
+                        required
+                        value={formData.department}
+                        onChange={(e) => setFormData({ ...formData, department: e.target.value })}
                         className="px-3 py-1.5 text-body-sm rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container focus:outline-none focus:ring-1 focus:ring-light-primary"
                       >
-                        {COURSE_PRESETS.map((p) => (
-                          <option key={p.name} value={p.name}>
-                            {p.name} ({p.duration})
+                        <option value="">Select Department...</option>
+                        {availableDepartments.map((dept) => (
+                          <option key={dept} value={dept}>
+                            {dept}
                           </option>
                         ))}
                       </select>
                     </label>
-                  </div>
-
-                  <div className="p-4 rounded-md border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low/40 dark:bg-dark-surface-container/30 flex flex-col gap-3">
-                    <span className="font-label text-label-sm font-semibold uppercase text-light-on-surface-variant">
-                      Schedule, Classroom &amp; Capacity
-                    </span>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <label className="flex flex-col gap-1">
-                        <span className="font-label text-label-sm font-medium">Start Date</span>
+                        <span className="font-label text-label-sm font-medium">Start Date *</span>
                         <input
                           type="date"
+                          required
                           value={formData.start}
                           onChange={(e) => setFormData({ ...formData, start: e.target.value })}
                           className="px-3 py-1.5 text-body-sm rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container focus:outline-none focus:ring-1 focus:ring-light-primary"
@@ -1281,9 +1236,10 @@ export function BatchManagement() {
                       </label>
 
                       <label className="flex flex-col gap-1">
-                        <span className="font-label text-label-sm font-medium">End Date</span>
+                        <span className="font-label text-label-sm font-medium">End Date *</span>
                         <input
                           type="date"
+                          required
                           value={formData.end}
                           onChange={(e) => setFormData({ ...formData, end: e.target.value })}
                           className="px-3 py-1.5 text-body-sm rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container focus:outline-none focus:ring-1 focus:ring-light-primary"
@@ -1291,119 +1247,81 @@ export function BatchManagement() {
                       </label>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <label className="flex flex-col gap-1">
-                        <span className="font-label text-label-sm font-medium">Seat Limit</span>
-                        <input
-                          type="number"
-                          min="5"
-                          max="60"
-                          value={formData.capacity}
-                          onChange={(e) => setFormData({ ...formData, capacity: e.target.value })}
-                          className="px-3 py-1.5 text-body-sm rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container tabular-nums focus:outline-none focus:ring-1 focus:ring-light-primary"
-                        />
-                      </label>
-
-                      <label className="flex flex-col gap-1 sm:col-span-2">
-                        <span className="font-label text-label-sm font-medium">Assigned Classroom</span>
-                        <select
-                          value={formData.room}
-                          onChange={(e) => setFormData({ ...formData, room: e.target.value })}
-                          className="px-3 py-1.5 text-body-sm rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container focus:outline-none focus:ring-1 focus:ring-light-primary"
-                        >
-                          {CLASSROOM_OPTIONS.map((c) => (
-                            <option key={c.name} value={c.name}>
-                              {c.name} (Max Capacity: {c.capacity})
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                      <label className="flex flex-col gap-1">
-                        <span className="font-label text-label-sm font-medium">Batch Status</span>
+                        <span className="font-label text-label-sm font-medium">Status *</span>
                         <select
                           value={formData.status}
                           onChange={(e) => setFormData({ ...formData, status: e.target.value })}
                           className="px-3 py-1.5 text-body-sm rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container focus:outline-none focus:ring-1 focus:ring-light-primary"
                         >
+                          <option value="Active">Active</option>
                           <option value="Enrolling">Enrolling</option>
                           <option value="Upcoming">Upcoming</option>
-                          <option value="Active">Active</option>
                           <option value="Completed">Completed</option>
                         </select>
                       </label>
 
-                      <label className="flex flex-col gap-1">
-                        <span className="font-label text-label-sm font-medium">Lead Tutor</span>
-                        <input
-                          type="text"
-                          value={formData.primary_tutor}
-                          onChange={(e) => setFormData({ ...formData, primary_tutor: e.target.value })}
-                          className="px-3 py-1.5 text-body-sm rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container focus:outline-none focus:ring-1 focus:ring-light-primary"
-                        />
-                      </label>
-
-                      <label className="flex flex-col gap-1">
-                        <span className="font-label text-label-sm font-medium">Co-Tutor</span>
-                        <input
-                          type="text"
-                          value={formData.co_tutor}
-                          onChange={(e) => setFormData({ ...formData, co_tutor: e.target.value })}
-                          className="px-3 py-1.5 text-body-sm rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container focus:outline-none focus:ring-1 focus:ring-light-primary"
-                        />
-                      </label>
+                      <div className="flex flex-col gap-1">
+                        <span className="font-label text-label-sm font-medium">Type *</span>
+                        <div className="grid grid-cols-3 gap-1.5">
+                          {BATCH_TYPES.map((t) => {
+                            const active = formData.type === t
+                            return (
+                              <button
+                                key={t}
+                                type="button"
+                                onClick={() => setFormData({ ...formData, type: t })}
+                                className={`py-1.5 px-2 rounded text-xs font-semibold border transition-colors ${
+                                  active
+                                    ? 'bg-light-primary text-light-on-primary border-light-primary'
+                                    : 'bg-light-surface-container-lowest dark:bg-dark-surface-container border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface hover:border-light-primary'
+                                }`}
+                              >
+                                {t}
+                              </button>
+                            )
+                          })}
+                        </div>
+                      </div>
                     </div>
                   </div>
                 </div>
 
-                {/* Right 4 Cols: Live Configuration Summary Card */}
+                {/* Right 4 Cols: Batch Summary Card */}
                 <aside className="lg:col-span-4 flex flex-col gap-3">
                   <div className="bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant rounded-md p-4 shadow-sm flex flex-col gap-3">
                     <h4 className="font-title text-title-sm font-semibold text-light-on-surface dark:text-dark-on-surface">
-                      Configuration Summary
+                      Batch Summary
                     </h4>
 
                     <div className="flex flex-col gap-2 p-3 rounded bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant text-body-sm">
-                      <div className="flex justify-between">
-                        <span className="text-light-on-surface-variant">Course:</span>
-                        <span className="font-medium text-light-on-surface dark:text-dark-on-surface text-right">
-                          {formData.course}
+                      <div className="flex justify-between gap-2">
+                        <span className="text-light-on-surface-variant">Name:</span>
+                        <span className="font-medium text-light-on-surface dark:text-dark-on-surface text-right truncate">
+                          {formData.name || '—'}
                         </span>
                       </div>
-                      <div className="flex justify-between">
-                        <span className="text-light-on-surface-variant">Room:</span>
-                        <span className="font-medium">{formData.room}</span>
+                      <div className="flex justify-between gap-2">
+                        <span className="text-light-on-surface-variant">Code:</span>
+                        <span className="font-mono font-semibold text-light-primary">{formData.code || '—'}</span>
                       </div>
-                      <div className="flex justify-between">
-                        <span className="text-light-on-surface-variant">Room Max:</span>
-                        <span className="font-mono">{selectedRoom.capacity} Seats</span>
+                      <div className="flex justify-between gap-2">
+                        <span className="text-light-on-surface-variant">Department:</span>
+                        <span className="font-medium text-right">{formData.department || '—'}</span>
                       </div>
-                      <div className="flex justify-between border-t border-light-outline-variant pt-1.5">
-                        <span className="text-light-on-surface-variant font-medium">Target Seats:</span>
-                        <span className="font-mono font-bold text-light-primary dark:text-dark-primary">
-                          {formData.capacity} Seats
-                        </span>
+                      <div className="flex justify-between gap-2">
+                        <span className="text-light-on-surface-variant">Dates:</span>
+                        <span className="font-mono text-xs">{formData.start} → {formData.end}</span>
                       </div>
-                    </div>
-
-                    {/* Capacity Alert */}
-                    <div
-                      className={`p-3 rounded flex items-center gap-2 text-body-sm ${
-                        roomExceeded
-                          ? 'bg-overdue-container text-on-overdue-container'
-                          : 'bg-success-container/70 text-on-success-container'
-                      }`}
-                    >
-                      <span className="material-symbols-outlined text-[18px]">
-                        {roomExceeded ? 'error' : 'check_circle'}
-                      </span>
-                      <span>
-                        {roomExceeded
-                          ? `Seat limit (${formData.capacity}) exceeds room capacity (${selectedRoom.capacity})!`
-                          : `Room capacity fits selected seat limit.`}
-                      </span>
+                      <div className="flex justify-between gap-2">
+                        <span className="text-light-on-surface-variant">Type:</span>
+                        <span className="font-semibold">{formData.type}</span>
+                      </div>
+                      <div className="flex justify-between gap-2 border-t border-light-outline-variant pt-1.5">
+                        <span className="text-light-on-surface-variant font-medium">Status:</span>
+                        <span className="font-semibold text-light-primary">{formData.status}</span>
+                      </div>
                     </div>
 
                     <div className="flex flex-col gap-2 pt-2 border-t border-light-outline-variant">
