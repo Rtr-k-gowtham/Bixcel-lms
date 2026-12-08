@@ -440,15 +440,20 @@ export function FeeBalanceScreen({ onNavigate }) {
         notes: collectNotes,
       })
 
-      const newPaid = Number(collectTarget.paid_amount || 0) + amt
-      const newBal = Math.max(0, totAmt - newPaid)
+      const srvLedger = res?.data?.ledger || {}
+      const newPaid = srvLedger.paid_amount ?? (Number(collectTarget.paid_amount || 0) + amt)
+      const newBal = srvLedger.balance_due ?? Math.max(0, totAmt - newPaid)
+      const advAmt = srvLedger.advance_amount ?? Math.max(0, newPaid - totAmt)
       const updatedItem = {
         ...collectTarget,
-        total_amount: totAmt,
+        total_amount: srvLedger.total_fee ?? totAmt,
         paid_amount: newPaid,
         balance_due: newBal,
+        advance_amount: advAmt,
+        due_date: srvLedger.due_date ?? collectTarget.due_date,
+        fee_schedule: Array.isArray(srvLedger.fee_schedule) ? srvLedger.fee_schedule : collectTarget.fee_schedule,
         paid_pct: totAmt > 0 ? Math.round((newPaid / totAmt) * 100) : 100,
-        status: newBal <= 0 ? 'Paid' : 'Partial Payment',
+        status: srvLedger.status || (advAmt > 0 ? 'Advance Paid' : (newBal <= 0 ? 'Paid' : 'Partial Payment')),
         is_overdue: newBal > 0 && collectTarget.is_overdue,
       }
 
@@ -790,32 +795,54 @@ export function FeeBalanceScreen({ onNavigate }) {
                           <th className="px-3 py-2">Installment</th>
                           <th className="px-3 py-2">Due Date</th>
                           <th className="px-3 py-2 text-right">Amount</th>
+                          <th className="px-3 py-2 text-right">Paid</th>
+                          <th className="px-3 py-2 text-right">Due</th>
+                          <th className="px-3 py-2 text-center">Status</th>
                           <th className="px-3.5 py-2 text-right">Action</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-light-outline-variant/60">
-                        {scheduleList.map((inst, idx) => (
-                          <tr key={idx} className="hover:bg-light-surface-container-low/30">
-                            <td className="px-3.5 py-2 font-mono text-light-on-surface-variant">{idx + 1}</td>
-                            <td className="px-3 py-2 font-semibold">{inst.label || `Installment ${idx + 1}`}</td>
-                            <td className="px-3 py-2 font-mono">{inst.due_date || '--'}</td>
-                            <td className="px-3 py-2 font-mono font-bold text-right">
-                              ₹{formatCurrency(inst.amount)}
-                            </td>
-                            <td className="px-3.5 py-2 text-right">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setCollectMode('custom')
-                                  setCollectAmount(Number(inst.amount) || 0)
-                                }}
-                                className="px-2.5 py-1 rounded border border-light-primary/40 text-light-primary text-[11px] font-semibold hover:bg-light-primary/10 cursor-pointer"
-                              >
-                                Collect This
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
+                        {scheduleList.map((inst, idx) => {
+                          const iAmt = Number(inst.amount || 0)
+                          const iPaid = Number(inst.paid_amount ?? (inst.status === 'Paid' ? iAmt : 0))
+                          const iDue = Number(inst.due_amount ?? Math.max(0, iAmt - iPaid))
+                          const iStatus = inst.status || (iDue <= 0 ? 'Paid' : iPaid > 0 ? 'Partial' : 'Pending')
+                          return (
+                            <tr key={idx} className="hover:bg-light-surface-container-low/30">
+                              <td className="px-3.5 py-2 font-mono text-light-on-surface-variant">{idx + 1}</td>
+                              <td className="px-3 py-2 font-semibold">{inst.label || `Installment ${idx + 1}`}</td>
+                              <td className="px-3 py-2 font-mono">{inst.due_date || '--'}</td>
+                              <td className="px-3 py-2 font-mono text-right">₹{formatCurrency(iAmt)}</td>
+                              <td className="px-3 py-2 font-mono text-emerald-700 text-right">₹{formatCurrency(iPaid)}</td>
+                              <td className="px-3 py-2 font-mono font-bold text-right">₹{formatCurrency(iDue)}</td>
+                              <td className="px-3 py-2 text-center">
+                                <span
+                                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                    iStatus === 'Paid'
+                                      ? 'bg-emerald-100 text-emerald-800'
+                                      : iStatus === 'Partial'
+                                        ? 'bg-amber-100 text-amber-800'
+                                        : 'bg-slate-100 text-slate-700'
+                                  }`}
+                                >
+                                  {iStatus}
+                                </span>
+                              </td>
+                              <td className="px-3.5 py-2 text-right">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setCollectMode('custom')
+                                    setCollectAmount(iDue > 0 ? iDue : iAmt)
+                                  }}
+                                  className="px-2.5 py-1 rounded border border-light-primary/40 text-light-primary text-[11px] font-semibold hover:bg-light-primary/10 cursor-pointer"
+                                >
+                                  Collect
+                                </button>
+                              </td>
+                            </tr>
+                          )
+                        })}
                       </tbody>
                     </table>
                   )}

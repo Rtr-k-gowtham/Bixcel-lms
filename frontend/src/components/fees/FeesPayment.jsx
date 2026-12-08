@@ -186,7 +186,10 @@ export function FeesPayment({ onNavigate }) {
     const totalAmt = Math.max(0, Number(editableTotalFee) || 0)
     const dueBefore = Math.max(0, totalAmt - (Number(targetStudent.paid_amount) || 0))
     const remainingAfter = Math.max(0, dueBefore - amount)
-    const scheduleToSave = remainingAfter > 0 ? feeSchedule : []
+    const schedulePayload =
+      remainingAfter > 0 && Array.isArray(feeSchedule) && feeSchedule.length > 0
+        ? feeSchedule
+        : undefined
 
     try {
       const res = await apiService.collectFeePayment({
@@ -197,8 +200,7 @@ export function FeesPayment({ onNavigate }) {
         payment_date: paymentDate,
         transaction_ref: transactionRef.trim(),
         notes: paymentNotes,
-        fee_schedule: scheduleToSave,
-        due_date: scheduleToSave[0]?.due_date || targetStudent.due_date,
+        ...(schedulePayload ? { fee_schedule: schedulePayload, due_date: schedulePayload[0]?.due_date || targetStudent.due_date } : {}),
       }).catch(() => null)
 
       let receiptObj = null
@@ -209,9 +211,11 @@ export function FeesPayment({ onNavigate }) {
         setTransactions((prev) => [res.data.transaction, ...prev])
         receiptObj = {
           ...res.data.transaction,
-          total_fee: targetStudent.total_fee,
+          total_fee: res.data.ledger?.total_fee ?? totalAmt,
           prev_paid: targetStudent.paid_amount,
           balance: res.data.ledger.balance_due,
+          advance: res.data.ledger?.advance_amount ?? Math.max(0, (Number(targetStudent.paid_amount) || 0) + amount - totalAmt),
+          fee_schedule: res.data.ledger?.fee_schedule,
         }
       } else {
         // Local simulation
@@ -297,6 +301,8 @@ export function FeesPayment({ onNavigate }) {
 
   const getStatusBadge = (status) => {
     switch (status) {
+      case 'Advance Paid':
+        return 'bg-sky-100 text-sky-800'
       case 'Paid':
       case 'Success':
         return 'bg-success-container text-on-success-container'
@@ -739,6 +745,11 @@ export function FeesPayment({ onNavigate }) {
                       </td>
                       <td className="px-3.5 py-3 text-right whitespace-nowrap tabular-nums font-mono font-bold text-light-on-surface dark:text-dark-on-surface">
                         ₹{l.balance_due.toLocaleString()}
+                        {(Number(l.advance_amount) > 0 || l.paid_amount > l.total_fee) && (
+                          <span className="block text-[10px] font-semibold text-sky-700">
+                            +₹{(Number(l.advance_amount) || (l.paid_amount - l.total_fee)).toLocaleString()} Advance
+                          </span>
+                        )}
                       </td>
                       <td className="px-3.5 py-3 whitespace-nowrap tabular-nums text-light-on-surface-variant">
                         {l.due_date}
@@ -1373,6 +1384,14 @@ export function FeesPayment({ onNavigate }) {
                         ₹{(viewingReceipt.balance || 0).toLocaleString()}.00
                       </td>
                     </tr>
+                    {Number(viewingReceipt.advance || 0) > 0 && (
+                      <tr className="bg-sky-50/70">
+                        <td className="px-3.5 py-2 font-semibold text-sky-800">Advance / Excess Credit</td>
+                        <td className="px-3.5 py-2 text-right font-mono font-bold tabular-nums text-sky-800">
+                          +₹{Number(viewingReceipt.advance).toLocaleString()}.00
+                        </td>
+                      </tr>
+                    )}
                   </tbody>
                 </table>
               </div>
@@ -1387,28 +1406,50 @@ export function FeesPayment({ onNavigate }) {
                 return (
                   <div className="border border-light-outline-variant dark:border-dark-outline-variant rounded overflow-hidden">
                     <div className="px-3.5 py-1.5 bg-light-surface-container-low dark:bg-dark-surface-container/60 border-b border-light-outline-variant text-xs font-bold text-light-on-surface">
-                      Fee Payment Schedule (Remaining Installments)
+                      Fee Payment Schedule (Installment Balance)
                     </div>
                     <table className="w-full text-left border-collapse text-xs">
                       <thead>
                         <tr className="border-b border-light-outline-variant/70 text-[10px] uppercase text-light-on-surface-variant bg-light-surface-container-low/30">
-                          <th className="px-3.5 py-1.5">#</th>
+                          <th className="px-3 py-1.5">#</th>
                           <th className="px-3 py-1.5">Installment</th>
                           <th className="px-3 py-1.5">Due Date</th>
-                          <th className="px-3.5 py-1.5 text-right">Amount</th>
+                          <th className="px-3 py-1.5 text-right">Amount</th>
+                          <th className="px-3 py-1.5 text-right">Paid</th>
+                          <th className="px-3 py-1.5 text-right">Due</th>
+                          <th className="px-3 py-1.5 text-center">Status</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-light-outline-variant/60">
-                        {receiptSchedule.map((inst, idx) => (
-                          <tr key={idx}>
-                            <td className="px-3.5 py-1.5 font-mono">{idx + 1}</td>
-                            <td className="px-3 py-1.5 font-medium">{inst.label || `Installment ${idx + 1}`}</td>
-                            <td className="px-3 py-1.5 font-mono">{inst.due_date || '--'}</td>
-                            <td className="px-3.5 py-1.5 text-right font-mono font-semibold">
-                              ₹{Number(inst.amount || 0).toLocaleString()}.00
-                            </td>
-                          </tr>
-                        ))}
+                        {receiptSchedule.map((inst, idx) => {
+                          const iAmt = Number(inst.amount || 0)
+                          const iPaid = Number(inst.paid_amount ?? (inst.status === 'Paid' ? iAmt : 0))
+                          const iDue = Number(inst.due_amount ?? Math.max(0, iAmt - iPaid))
+                          const iStatus = inst.status || (iDue <= 0 ? 'Paid' : iPaid > 0 ? 'Partial' : 'Pending')
+                          return (
+                            <tr key={idx}>
+                              <td className="px-3 py-1.5 font-mono">{idx + 1}</td>
+                              <td className="px-3 py-1.5 font-medium">{inst.label || `Installment ${idx + 1}`}</td>
+                              <td className="px-3 py-1.5 font-mono">{inst.due_date || '--'}</td>
+                              <td className="px-3 py-1.5 text-right font-mono">₹{iAmt.toLocaleString()}</td>
+                              <td className="px-3 py-1.5 text-right font-mono text-emerald-700">₹{iPaid.toLocaleString()}</td>
+                              <td className="px-3 py-1.5 text-right font-mono font-semibold">₹{iDue.toLocaleString()}</td>
+                              <td className="px-3 py-1.5 text-center">
+                                <span
+                                  className={`px-1.5 py-0.5 rounded-full text-[9px] font-bold ${
+                                    iStatus === 'Paid'
+                                      ? 'bg-emerald-100 text-emerald-800'
+                                      : iStatus === 'Partial'
+                                        ? 'bg-amber-100 text-amber-800'
+                                        : 'bg-slate-100 text-slate-700'
+                                  }`}
+                                >
+                                  {iStatus}
+                                </span>
+                              </td>
+                            </tr>
+                          )
+                        })}
                       </tbody>
                     </table>
                   </div>

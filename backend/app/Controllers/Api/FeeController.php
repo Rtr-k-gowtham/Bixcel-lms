@@ -63,6 +63,7 @@ class FeeController extends BaseApiController
                 'total_fee' => (float) $inv['total_amount'],
                 'paid_amount' => (float) $inv['paid_amount'],
                 'balance_due' => (float) $inv['balance_amount'],
+                'advance_amount' => max(0, (float) $inv['paid_amount'] - (float) $inv['total_amount']),
                 'due_date' => $inv['due_date'] ?? date('Y-m-d', strtotime('+30 days')),
                 'fee_schedule' => $sched,
                 'status' => $inv['status'] ?? 'Pending',
@@ -205,11 +206,42 @@ class FeeController extends BaseApiController
 
         $newPaid = (float) $inv['paid_amount'] + $amount;
         $newBalance = max(0, $totalAmount - $newPaid);
-        $newStatus = $newBalance <= 0 ? 'Paid' : 'Partial Payment';
+        $advanceAmount = max(0, $newPaid - $totalAmount);
+        $newStatus = $advanceAmount > 0 ? 'Advance Paid' : ($newBalance <= 0 ? 'Paid' : 'Partial Payment');
 
+        $db = \Config\Database::connect();
         $feeSchedule = is_array($input['fee_schedule'] ?? null) ? array_values($input['fee_schedule']) : null;
+
+        // If caller did not pass a replacement schedule, automatically balance existing installments against payment
+        if ($feeSchedule === null) {
+            $existingSched = !empty($inv['fee_schedule']) ? json_decode((string) $inv['fee_schedule'], true) : [];
+            if (!is_array($existingSched) && $db->tableExists('student_enrollments') && !empty($inv['student_code'])) {
+                $enrRow = $db->table('student_enrollments')->where('student_code', $inv['student_code'])->get()->getRowArray();
+                $existingSched = !empty($enrRow['fee_schedule']) ? json_decode((string) $enrRow['fee_schedule'], true) : [];
+            }
+            if (is_array($existingSched) && !empty($existingSched)) {
+                $remainingPay = $amount;
+                foreach ($existingSched as &$inst) {
+                    $instAmt = (float) ($inst['amount'] ?? 0);
+                    $instPaid = (float) ($inst['paid_amount'] ?? (($inst['status'] ?? '') === 'Paid' ? $instAmt : 0));
+                    $instDue = max(0, $instAmt - $instPaid);
+                    if ($remainingPay > 0 && $instDue > 0) {
+                        $apply = min($remainingPay, $instDue);
+                        $instPaid += $apply;
+                        $instDue = max(0, $instAmt - $instPaid);
+                        $remainingPay -= $apply;
+                    }
+                    $inst['paid_amount'] = $instPaid;
+                    $inst['due_amount'] = $instDue;
+                    $inst['status'] = $instDue <= 0 ? 'Paid' : ($instPaid > 0 ? 'Partial' : 'Pending');
+                }
+                unset($inst);
+                $feeSchedule = $existingSched;
+            }
+        }
+
         $nextDueDate = !empty($input['due_date']) ? trim((string) $input['due_date']) : ($inv['due_date'] ?? date('Y-m-d', strtotime('+30 days')));
-        if ($feeSchedule !== null && !empty($feeSchedule[0]['due_date'])) {
+        if ($feeSchedule !== null) {
             $pendingItem = null;
             foreach ($feeSchedule as $item) {
                 if (($item['status'] ?? 'Pending') !== 'Paid' && !empty($item['due_date'])) {
@@ -305,6 +337,7 @@ class FeeController extends BaseApiController
                     'total_fee' => $totalAmount,
                     'paid_amount' => $newPaid,
                     'balance_due' => $newBalance,
+                    'advance_amount' => $advanceAmount,
                     'due_date' => $nextDueDate,
                     'fee_schedule' => is_array($savedSched) ? $savedSched : [],
                     'status' => $newStatus,
@@ -461,6 +494,7 @@ class FeeController extends BaseApiController
                 'total_amount' => $totalAmount,
                 'paid_amount' => $paidAmount,
                 'balance_due' => $balance,
+                'advance_amount' => max(0, $paidAmount - $totalAmount),
                 'paid_pct' => $totalAmount > 0 ? round(($paidAmount / $totalAmount) * 100, 1) : 0,
                 'due_date' => $dueDate,
                 'fee_schedule' => $feeSchedule,
