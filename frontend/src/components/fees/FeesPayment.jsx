@@ -26,6 +26,7 @@ export function FeesPayment({ onNavigate }) {
   const [transactionRef, setTransactionRef] = useState('')
   const [paymentNotes, setPaymentNotes] = useState('Tuition fee collection')
   const [feeSchedule, setFeeSchedule] = useState([])
+  const [scheduleEdited, setScheduleEdited] = useState(false)
   const [showScheduler, setShowScheduler] = useState(true)
   const [savingSchedule, setSavingSchedule] = useState(false)
 
@@ -86,9 +87,10 @@ export function FeesPayment({ onNavigate }) {
     setTransactionRef('')
     setPaymentNotes(scheduleOnly ? 'Updated installment schedule' : 'Tuition installment payment')
     setShowScheduler(true)
+    setScheduleEdited(false)
 
     const remaining = Math.max(0, due - initialPay)
-    if (current?.fee_schedule?.length > 0 && scheduleOnly) {
+    if (current?.fee_schedule?.length > 0) {
       setFeeSchedule(current.fee_schedule)
     } else {
       setFeeSchedule(buildSplitSchedule(remaining, 1))
@@ -99,6 +101,7 @@ export function FeesPayment({ onNavigate }) {
   // Student change in modal
   const handleStudentSelectChange = (sId) => {
     setCollectingStudentId(sId)
+    setScheduleEdited(false)
     const current = ledgers.find((l) => l.student_id === sId)
     if (current) {
       const totalFeeVal = Number(current.total_fee) || 0
@@ -129,6 +132,8 @@ export function FeesPayment({ onNavigate }) {
     setPayAmount(val)
     const target = ledgers.find((l) => l.student_id === collectingStudentId)
     if (target) {
+      const hasExisting = Array.isArray(target.fee_schedule) && target.fee_schedule.length > 0
+      if (hasExisting && !scheduleEdited) return
       const totalAmt = Math.max(0, Number(editableTotalFee) || 0)
       const dueBefore = Math.max(0, totalAmt - (Number(target.paid_amount) || 0))
       const remaining = Math.max(0, dueBefore - num)
@@ -186,8 +191,9 @@ export function FeesPayment({ onNavigate }) {
     const totalAmt = Math.max(0, Number(editableTotalFee) || 0)
     const dueBefore = Math.max(0, totalAmt - (Number(targetStudent.paid_amount) || 0))
     const remainingAfter = Math.max(0, dueBefore - amount)
+    const hasExistingSchedule = Array.isArray(targetStudent.fee_schedule) && targetStudent.fee_schedule.length > 0
     const schedulePayload =
-      remainingAfter > 0 && Array.isArray(feeSchedule) && feeSchedule.length > 0
+      remainingAfter > 0 && (scheduleEdited || !hasExistingSchedule) && Array.isArray(feeSchedule) && feeSchedule.length > 0
         ? feeSchedule
         : undefined
 
@@ -762,6 +768,26 @@ export function FeesPayment({ onNavigate }) {
                         >
                           {l.status}
                         </span>
+                        {Array.isArray(l.fee_schedule) && l.fee_schedule.length > 0 && (() => {
+                          const partialCount = l.fee_schedule.filter((inst) => {
+                            const amt = Number(inst.amount) || 0
+                            const paid = Number(inst.paid_amount) || 0
+                            const due = inst.due_amount !== undefined ? Number(inst.due_amount) : Math.max(0, amt - paid)
+                            return inst.status === 'Partial' || (paid > 0 && due > 0)
+                          }).length
+                          const paidCount = l.fee_schedule.filter((inst) => inst.status === 'Paid').length
+                          return (
+                            <span className="block mt-1 text-[10px] font-medium text-light-on-surface-variant">
+                              {partialCount > 0 ? (
+                                <span className="text-amber-700 font-semibold">
+                                  {partialCount} Partial · {paidCount}/{l.fee_schedule.length} Paid
+                                </span>
+                              ) : (
+                                `${paidCount}/${l.fee_schedule.length} Installments Paid`
+                              )}
+                            </span>
+                          )
+                        })()}
                       </td>
                       <td className="px-3.5 py-3 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1.5">
@@ -991,32 +1017,62 @@ export function FeesPayment({ onNavigate }) {
 
                 {/* Existing Scheduled Installments Quick-Pay */}
                 {Array.isArray(selectedStudent.fee_schedule) && selectedStudent.fee_schedule.length > 0 && (() => {
-                  const totalInst = selectedStudent.fee_schedule.reduce((s, x) => s + (Number(x.amount) || 0), 0)
+                  const totalRemainingInst = selectedStudent.fee_schedule.reduce((s, x) => {
+                    const amt = Number(x.amount) || 0
+                    const paid = Number(x.paid_amount) || (x.status === 'Paid' ? amt : 0)
+                    const due = x.due_amount !== undefined ? Number(x.due_amount) : Math.max(0, amt - paid)
+                    return s + due
+                  }, 0)
                   return (
                     <div className="rounded-lg border border-light-outline-variant p-2.5 bg-sky-50/40">
                       <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
                         <span className="text-[11px] font-bold text-sky-900">
-                          Scheduled Installments (Click one or collect all together)
+                          Scheduled Installments (Click an installment to collect full or partial amount)
                         </span>
                         <button
                           type="button"
-                          onClick={() => handlePayAmountChange(totalInst || dueBefore)}
+                          onClick={() => handlePayAmountChange(totalRemainingInst || dueBefore)}
                           className="px-2 py-0.5 rounded bg-sky-600 text-white text-[10px] font-bold hover:bg-sky-700"
                         >
-                          Collect All Installments (₹{(totalInst || dueBefore).toLocaleString()})
+                          Collect All Due (₹{(totalRemainingInst || dueBefore).toLocaleString()})
                         </button>
                       </div>
                       <div className="flex flex-wrap gap-1.5">
-                        {selectedStudent.fee_schedule.map((inst, idx) => (
-                          <button
-                            key={idx}
-                            type="button"
-                            onClick={() => handlePayAmountChange(inst.amount)}
-                            className="px-2.5 py-1 rounded-md border border-sky-200 bg-white text-[11px] font-semibold text-sky-900 hover:bg-sky-100"
-                          >
-                            {inst.label || `Installment ${idx + 1}`}: ₹{Number(inst.amount || 0).toLocaleString()} ({inst.due_date})
-                          </button>
-                        ))}
+                        {selectedStudent.fee_schedule.map((inst, idx) => {
+                          const instAmt = Number(inst.amount) || 0
+                          const instPaid = Number(inst.paid_amount) || (inst.status === 'Paid' ? instAmt : 0)
+                          const instDue = inst.due_amount !== undefined ? Number(inst.due_amount) : Math.max(0, instAmt - instPaid)
+                          const isPaid = inst.status === 'Paid' || instDue <= 0
+                          const isPartial = !isPaid && instPaid > 0
+                          return (
+                            <button
+                              key={idx}
+                              type="button"
+                              disabled={isPaid}
+                              onClick={() => handlePayAmountChange(instDue)}
+                              className={`px-2.5 py-1 rounded-md border text-[11px] font-semibold transition-colors ${
+                                isPaid
+                                  ? 'border-emerald-200 bg-emerald-50 text-emerald-700 cursor-default opacity-80'
+                                  : isPartial
+                                  ? 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
+                                  : 'border-sky-200 bg-white text-sky-900 hover:bg-sky-100'
+                              }`}
+                            >
+                              {inst.label || `Installment ${idx + 1}`}:{' '}
+                              {isPaid ? (
+                                <span>✓ Paid ₹{instAmt.toLocaleString()}</span>
+                              ) : isPartial ? (
+                                <span>
+                                  Partial (Paid ₹{instPaid.toLocaleString()} / ₹{instAmt.toLocaleString()} · Due ₹{instDue.toLocaleString()})
+                                </span>
+                              ) : (
+                                <span>
+                                  ₹{instDue.toLocaleString()} ({inst.due_date})
+                                </span>
+                              )}
+                            </button>
+                          )
+                        })}
                       </div>
                     </div>
                   )
@@ -1155,6 +1211,7 @@ export function FeesPayment({ onNavigate }) {
                             type="button"
                             onClick={() => {
                               setShowScheduler(true)
+                              setScheduleEdited(true)
                               setFeeSchedule(buildSplitSchedule(remainingAfter, cnt))
                             }}
                             className="px-2 py-0.5 rounded border border-light-outline-variant bg-white font-semibold hover:bg-light-surface-container-high"
@@ -1166,6 +1223,7 @@ export function FeesPayment({ onNavigate }) {
                           type="button"
                           onClick={() => {
                             setShowScheduler(true)
+                            setScheduleEdited(true)
                             setFeeSchedule((prev) => [
                               ...prev,
                               {
@@ -1207,40 +1265,46 @@ export function FeesPayment({ onNavigate }) {
                               <input
                                 type="text"
                                 value={item.label || ''}
-                                onChange={(e) =>
+                                onChange={(e) => {
+                                  setScheduleEdited(true)
                                   setFeeSchedule((prev) =>
                                     prev.map((row, i) => (i === idx ? { ...row, label: e.target.value } : row))
                                   )
-                                }
+                                }}
                                 placeholder="Label"
                                 className="col-span-4 px-2 py-1 text-xs rounded border border-light-outline-variant bg-white"
                               />
                               <input
                                 type="date"
                                 value={item.due_date || ''}
-                                onChange={(e) =>
+                                onChange={(e) => {
+                                  setScheduleEdited(true)
                                   setFeeSchedule((prev) =>
                                     prev.map((row, i) => (i === idx ? { ...row, due_date: e.target.value } : row))
                                   )
-                                }
+                                }}
                                 className="col-span-4 px-2 py-1 text-xs rounded border border-light-outline-variant bg-white"
                               />
                               <input
                                 type="number"
                                 min="0"
                                 value={item.amount ?? 0}
-                                onChange={(e) =>
+                                onChange={(e) => {
+                                  setScheduleEdited(true)
                                   setFeeSchedule((prev) =>
                                     prev.map((row, i) =>
                                       i === idx ? { ...row, amount: Number(e.target.value) || 0 } : row
                                     )
                                   )
-                                }
+                                }}
                                 className="col-span-3 px-2 py-1 text-xs font-mono font-bold rounded border border-light-outline-variant bg-white"
                               />
                               <button
                                 type="button"
-                                onClick={() => setFeeSchedule((prev) => prev.filter((_, i) => i !== idx))}
+                                onClick={() => {
+                                  setScheduleEdited(true)
+                                  setFeeSchedule((prev) => prev.filter((_, i) => i !== idx))
+                                }}
                                 className="col-span-1 text-rose-600 hover:text-rose-800 flex justify-center"
                                 title="Remove installment"
                               >

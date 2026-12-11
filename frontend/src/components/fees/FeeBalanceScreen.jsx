@@ -1,6 +1,17 @@
 import React, { useState, useEffect, useMemo } from 'react'
 import { apiService } from '../../services/api'
 
+// Helper: 1st and last day of current month (YYYY-MM-DD)
+const getCurrentMonthRange = () => {
+  const now = new Date()
+  const y = now.getFullYear()
+  const m = now.getMonth()
+  const first = `${y}-${String(m + 1).padStart(2, '0')}-01`
+  const lastDay = new Date(y, m + 1, 0).getDate()
+  const last = `${y}-${String(m + 1).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`
+  return { first, last }
+}
+
 // Helper: 100% crash-proof currency formatter
 const formatCurrency = (val) => {
   const num = Number(val)
@@ -31,6 +42,8 @@ export function FeeBalanceScreen({ onNavigate }) {
   const [trackFilter, setTrackFilter] = useState('all')
   const [batchFilter, setBatchFilter] = useState('all')
   const [statusTab, setStatusTab] = useState('all') // 'all' | 'overdue' | 'partial' | 'promised' | 'cleared'
+  const [fromDate, setFromDate] = useState(() => getCurrentMonthRange().first)
+  const [toDate, setToDate] = useState(() => getCurrentMonthRange().last)
 
   // View Mode: 'tasks' (Task Queue) | 'calendar' (Calendar View) | 'ledger' (Full Table Ledger)
   const [viewMode, setViewMode] = useState('tasks')
@@ -180,8 +193,12 @@ export function FeeBalanceScreen({ onNavigate }) {
         l.fee_schedule.forEach((inst, idx) => {
           if (!inst) return
           const dueDate = inst.due_date || l.due_date || todayDateStr
-          const amount = Number(inst.amount) || 0
-          const isCleared = inst.status === 'Paid' || Number(l.balance_due) <= 0
+          const instTotal = Number(inst.amount) || 0
+          const instPaid = Number(inst.paid_amount) || (inst.status === 'Paid' ? instTotal : 0)
+          const instDue =
+            inst.due_amount !== undefined ? Number(inst.due_amount) : Math.max(0, instTotal - instPaid)
+          const isCleared = inst.status === 'Paid' || instDue <= 0 || Number(l.balance_due) <= 0
+          const isPartial = !isCleared && instPaid > 0
 
           let category = 'upcoming'
           const dDue = new Date(dueDate + (dueDate.includes('T') ? '' : 'T00:00:00'))
@@ -212,11 +229,16 @@ export function FeeBalanceScreen({ onNavigate }) {
             installment_no: inst.installment || idx + 1,
             title: inst.label || `Installment ${idx + 1}`,
             due_date: dueDate,
-            amount: amount,
+            amount: isCleared ? instTotal : instDue,
+            total_amount: instTotal,
+            paid_amount: instPaid,
+            is_partial: isPartial,
             category: category,
             days_overdue: Math.max(0, diffDays),
             days_until: Math.max(0, -diffDays),
-            status: inst.status || (isCleared ? 'Paid' : category === 'today' ? 'Due Today' : category === 'overdue' ? 'Overdue' : 'Scheduled'),
+            status: isPartial
+              ? 'Partial'
+              : inst.status || (isCleared ? 'Paid' : category === 'today' ? 'Due Today' : category === 'overdue' ? 'Overdue' : 'Scheduled'),
             commitment: l.commitment || null,
             rawLedger: l,
           })
@@ -236,19 +258,37 @@ export function FeeBalanceScreen({ onNavigate }) {
     })
   }, [ledgers, todayDateStr])
 
-  // Task KPI Summaries
-  const todayTasks = useMemo(() => collectionTasks.filter((t) => t.category === 'today'), [collectionTasks])
-  const overdueTasks = useMemo(() => collectionTasks.filter((t) => t.category === 'overdue'), [collectionTasks])
-  const upcomingTasks = useMemo(() => collectionTasks.filter((t) => t.category === 'upcoming'), [collectionTasks])
-  const clearedTasks = useMemo(() => collectionTasks.filter((t) => t.category === 'cleared'), [collectionTasks])
+  // Filter collectionTasks by From Date -> To Date (default: current month 1st to last day)
+  const dateFilteredTasks = useMemo(() => {
+    return collectionTasks.filter((t) => {
+      if (!t) return false
+      const d = (t.due_date || '').slice(0, 10)
+      if (fromDate && d && d < fromDate) return false
+      if (toDate && d && d > toDate) return false
+      return true
+    })
+  }, [collectionTasks, fromDate, toDate])
+
+  // Task KPI Summaries (scoped to selected date range)
+  const todayTasks = useMemo(() => dateFilteredTasks.filter((t) => t.category === 'today'), [dateFilteredTasks])
+  const overdueTasks = useMemo(() => dateFilteredTasks.filter((t) => t.category === 'overdue'), [dateFilteredTasks])
+  const upcomingTasks = useMemo(() => dateFilteredTasks.filter((t) => t.category === 'upcoming'), [dateFilteredTasks])
+  const clearedTasks = useMemo(() => dateFilteredTasks.filter((t) => t.category === 'cleared'), [dateFilteredTasks])
 
   const todayTotalAmount = useMemo(() => todayTasks.reduce((sum, t) => sum + (Number(t.amount) || 0), 0), [todayTasks])
   const overdueTotalAmount = useMemo(() => overdueTasks.reduce((sum, t) => sum + (Number(t.amount) || 0), 0), [overdueTasks])
   const upcomingTotalAmount = useMemo(() => upcomingTasks.reduce((sum, t) => sum + (Number(t.amount) || 0), 0), [upcomingTasks])
+  const rangeOutstandingAmount = useMemo(
+    () =>
+      dateFilteredTasks
+        .filter((t) => t.category !== 'cleared')
+        .reduce((sum, t) => sum + (Number(t.amount) || 0), 0),
+    [dateFilteredTasks]
+  )
 
   // Filtered Tasks for Task Queue
   const filteredTasks = useMemo(() => {
-    return collectionTasks.filter((task) => {
+    return dateFilteredTasks.filter((task) => {
       if (!task) return false
 
       // Search
@@ -279,7 +319,7 @@ export function FeeBalanceScreen({ onNavigate }) {
 
       return true
     })
-  }, [collectionTasks, search, trackFilter, batchFilter, taskCategoryFilter])
+  }, [dateFilteredTasks, search, trackFilter, batchFilter, taskCategoryFilter])
 
   // Filtered Ledgers for Full Table View
   const filteredLedgers = useMemo(() => {
@@ -1156,6 +1196,60 @@ export function FeeBalanceScreen({ onNavigate }) {
         </div>
       </section>
 
+      {/* Date Range Filter Bar (Defaults to Current Month 1st - Last Day) */}
+      <section className="flex flex-wrap items-center justify-between gap-2.5 p-2.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-bright border border-light-outline-variant dark:border-dark-outline-variant shadow-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1 text-xs font-bold text-light-on-surface dark:text-dark-on-surface">
+            <span className="material-symbols-outlined text-[16px] text-light-primary">date_range</span>
+            <span>Dues Period:</span>
+          </span>
+          <label className="inline-flex items-center gap-1.5 text-xs">
+            <span className="text-light-on-surface-variant font-medium">From</span>
+            <input
+              type="date"
+              value={fromDate}
+              onChange={(e) => setFromDate(e.target.value)}
+              className="px-2 py-1 text-xs rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:ring-1 focus:ring-light-primary"
+            />
+          </label>
+          <label className="inline-flex items-center gap-1.5 text-xs">
+            <span className="text-light-on-surface-variant font-medium">To</span>
+            <input
+              type="date"
+              value={toDate}
+              onChange={(e) => setToDate(e.target.value)}
+              className="px-2 py-1 text-xs rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:ring-1 focus:ring-light-primary"
+            />
+          </label>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              const range = getCurrentMonthRange()
+              setFromDate(range.first)
+              setToDate(range.last)
+            }}
+            className="px-2.5 py-1 rounded text-xs font-semibold bg-light-primary/10 text-light-primary hover:bg-light-primary/20 transition-colors"
+          >
+            Current Month
+          </button>
+          {(fromDate || toDate) && (
+            <button
+              type="button"
+              onClick={() => {
+                setFromDate('')
+                setToDate('')
+              }}
+              className="px-2.5 py-1 rounded text-xs font-semibold border border-light-outline-variant text-light-on-surface-variant hover:bg-light-surface-container-low transition-colors"
+            >
+              All Dates
+            </button>
+          )}
+        </div>
+      </section>
+
       {/* 5 Real-Time KPI Cards */}
       <section className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-2.5">
         {/* Metric 1: Today's Collection */}
@@ -1257,7 +1351,7 @@ export function FeeBalanceScreen({ onNavigate }) {
         >
           <div className="flex items-center justify-between">
             <span className="font-label text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant font-medium">
-              Total Outstanding
+              {fromDate || toDate ? 'Outstanding (Selected Range)' : 'Total Outstanding'}
             </span>
             <span className="w-6 h-6 rounded bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400 inline-flex items-center justify-center">
               <span className="material-symbols-outlined text-[15px]">pending_actions</span>
@@ -1265,10 +1359,10 @@ export function FeeBalanceScreen({ onNavigate }) {
           </div>
           <div className="flex items-baseline justify-between">
             <span className="font-headline text-[17px] font-bold tabular-nums text-light-on-surface dark:text-dark-on-surface">
-              ₹{formatCurrency(totalOutstanding)}
+              ₹{formatCurrency(fromDate || toDate ? rangeOutstandingAmount : totalOutstanding)}
             </span>
             <span className="font-label text-[10px] text-light-outline">
-              Ledger Total
+              All-Time: ₹{formatCurrency(totalOutstanding)}
             </span>
           </div>
         </article>
@@ -1309,7 +1403,7 @@ export function FeeBalanceScreen({ onNavigate }) {
             <span className="material-symbols-outlined text-[16px]">task_alt</span>
             <span>Collection Task Queue</span>
             <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-white/20 text-white font-mono">
-              {collectionTasks.filter((t) => t.category !== 'cleared').length}
+              {dateFilteredTasks.filter((t) => t.category !== 'cleared').length}
             </span>
           </button>
 
@@ -1412,8 +1506,8 @@ export function FeeBalanceScreen({ onNavigate }) {
                 {
                   id: 'all',
                   label: '📋 All Active Dues',
-                  count: collectionTasks.filter((t) => t.category !== 'cleared').length,
-                  amount: totalOutstanding,
+                  count: dateFilteredTasks.filter((t) => t.category !== 'cleared').length,
+                  amount: rangeOutstandingAmount,
                   color: 'border-slate-400 text-slate-700 dark:text-slate-300',
                   activeBg: 'bg-light-primary text-light-on-primary',
                 },
@@ -1622,6 +1716,11 @@ export function FeeBalanceScreen({ onNavigate }) {
                           {/* Scheduled Due Amount */}
                           <td className="py-2.5 px-3 align-middle text-right whitespace-nowrap font-mono font-bold text-sm text-light-on-surface dark:text-dark-on-surface">
                             ₹{formatCurrency(task.amount)}
+                            {task.is_partial && (
+                              <span className="block text-[10px] font-semibold text-amber-700">
+                                Paid ₹{formatCurrency(task.paid_amount)} / ₹{formatCurrency(task.total_amount)}
+                              </span>
+                            )}
                           </td>
 
                           {/* Status */}
