@@ -32,9 +32,8 @@ const calcMinutesBetween = (inTime, outTime) => {
 const STATUS_OPTIONS = [
   { value: 'Present', label: 'Present', pillCls: 'bg-emerald-600 text-white border-emerald-600', badgeCls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
   { value: 'Late', label: 'Late', pillCls: 'bg-amber-500 text-white border-amber-500', badgeCls: 'bg-amber-50 text-amber-700 border-amber-200' },
-  { value: 'Half Day', label: 'Half Day', pillCls: 'bg-sky-600 text-white border-sky-600', badgeCls: 'bg-sky-50 text-sky-700 border-sky-200' },
   { value: 'Absent', label: 'Absent', pillCls: 'bg-rose-600 text-white border-rose-600', badgeCls: 'bg-rose-50 text-rose-700 border-rose-200' },
-  { value: 'Excused', label: 'Excused', pillCls: 'bg-slate-600 text-white border-slate-600', badgeCls: 'bg-slate-100 text-slate-700 border-slate-300' },
+  { value: 'No Class Today', label: 'No Class Today', pillCls: 'bg-slate-600 text-white border-slate-600', badgeCls: 'bg-slate-100 text-slate-700 border-slate-300' },
 ]
 
 const getStatusBadgeCls = (status) => {
@@ -66,9 +65,8 @@ export default function AttendanceLedger({ currentUser }) {
     total: 0,
     present: 0,
     late: 0,
-    half_day: 0,
     absent: 0,
-    excused: 0,
+    no_class: 0,
     attendance_rate: 0,
   })
   const [loadingLedger, setLoadingLedger] = useState(false)
@@ -196,17 +194,20 @@ export default function AttendanceLedger({ currentUser }) {
   const rosterKpis = useMemo(() => {
     const total = roster.length
     let present = 0
-    let lateOrHalf = 0
-    let absentOrExcused = 0
+    let late = 0
+    let absent = 0
+    let noClass = 0
     let markedCount = 0
     roster.forEach((r) => {
       if (r.is_marked) markedCount++
       if (r.status === 'Present') present++
-      else if (r.status === 'Late' || r.status === 'Half Day') lateOrHalf++
-      else absentOrExcused++
+      else if (r.status === 'Late') late++
+      else if (r.status === 'No Class Today') noClass++
+      else absent++
     })
-    const rate = total > 0 ? Math.round(((present + lateOrHalf) / total) * 100) : 0
-    return { total, present, lateOrHalf, absentOrExcused, markedCount, rate }
+    const classDays = Math.max(0, total - noClass)
+    const rate = classDays > 0 ? Math.round(((present + late) / classDays) * 100) : 0
+    return { total, present, late, absent, noClass, markedCount, rate }
   }, [roster])
 
   const updateRosterRow = (studentId, patch) => {
@@ -214,7 +215,7 @@ export default function AttendanceLedger({ currentUser }) {
       prev.map((row) => {
         if (row.student_id !== studentId) return row
         const next = { ...row, ...patch }
-        if (next.status === 'Absent' || next.status === 'Excused') {
+        if (next.status === 'Absent' || next.status === 'No Class Today') {
           if (patch.status) {
             next.in_time = ''
             next.out_time = ''
@@ -231,7 +232,7 @@ export default function AttendanceLedger({ currentUser }) {
     setRoster((prev) =>
       prev.map((row) => {
         if (!visibleIds.has(row.student_id)) return row
-        const clearTimes = statusVal === 'Absent' || statusVal === 'Excused'
+        const clearTimes = statusVal === 'Absent' || statusVal === 'No Class Today'
         const inT = clearTimes ? '' : row.in_time || defaultInTime
         const outT = clearTimes ? '' : row.out_time || defaultOutTime
         return {
@@ -250,7 +251,7 @@ export default function AttendanceLedger({ currentUser }) {
     setRoster((prev) =>
       prev.map((row) => {
         if (!visibleIds.has(row.student_id)) return row
-        if (row.status === 'Absent' || row.status === 'Excused') return row
+        if (row.status === 'Absent' || row.status === 'No Class Today') return row
         return {
           ...row,
           in_time: defaultInTime,
@@ -494,18 +495,21 @@ export default function AttendanceLedger({ currentUser }) {
 
   const calSummary = useMemo(() => {
     let present = 0
-    let lateOrHalf = 0
-    let absentOrExcused = 0
+    let late = 0
+    let absent = 0
+    let noClass = 0
     let totalMins = 0
     calRecords.forEach((r) => {
       totalMins += Number(r.duration_minutes) || 0
       if (r.status === 'Present') present++
-      else if (r.status === 'Late' || r.status === 'Half Day') lateOrHalf++
-      else absentOrExcused++
+      else if (r.status === 'Late') late++
+      else if (r.status === 'No Class Today') noClass++
+      else absent++
     })
     const total = calRecords.length
-    const rate = total > 0 ? Math.round(((present + lateOrHalf) / total) * 100) : 0
-    return { total, present, lateOrHalf, absentOrExcused, totalMins, rate }
+    const classDays = Math.max(0, total - noClass)
+    const rate = classDays > 0 ? Math.round(((present + late) / classDays) * 100) : 0
+    return { total, present, late, absent, noClass, totalMins, rate }
   }, [calRecords])
 
   const calendarCells = useMemo(() => {
@@ -646,25 +650,25 @@ export default function AttendanceLedger({ currentUser }) {
         </div>
 
         <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-3.5">
-          <div className="text-[11px] font-semibold text-amber-800">Late / Half Day</div>
+          <div className="text-[11px] font-semibold text-amber-800">Late</div>
           <div className="text-xl font-bold text-amber-700 mt-1 tabular-nums">
             {activeTab === 'mark'
-              ? rosterKpis.lateOrHalf
+              ? rosterKpis.late
               : activeTab === 'calendar'
-                ? calSummary.lateOrHalf
-                : ledgerSummary.late + ledgerSummary.half_day}
+                ? calSummary.late
+                : ledgerSummary.late}
           </div>
-          <div className="text-[10px] text-amber-700 mt-0.5">Partial or delayed</div>
+          <div className="text-[10px] text-amber-700 mt-0.5">Delayed check-ins</div>
         </div>
 
         <div className="rounded-xl border border-rose-200 bg-rose-50/40 p-3.5">
-          <div className="text-[11px] font-semibold text-rose-800">Absent / Excused</div>
+          <div className="text-[11px] font-semibold text-rose-800">Absent</div>
           <div className="text-xl font-bold text-rose-700 mt-1 tabular-nums">
             {activeTab === 'mark'
-              ? rosterKpis.absentOrExcused
+              ? rosterKpis.absent
               : activeTab === 'calendar'
-                ? calSummary.absentOrExcused
-                : ledgerSummary.absent + ledgerSummary.excused}
+                ? calSummary.absent
+                : ledgerSummary.absent}
           </div>
           <div className="text-[10px] text-rose-700 mt-0.5">
             Rate:{' '}
@@ -767,6 +771,13 @@ export default function AttendanceLedger({ currentUser }) {
                 >
                   Mark All Absent
                 </button>
+                <button
+                  type="button"
+                  onClick={() => handleBulkStatus('No Class Today')}
+                  className="px-2.5 py-1 rounded-md text-[11px] font-semibold border border-slate-300 bg-slate-100 text-slate-800 hover:bg-slate-200"
+                >
+                  No Class Today
+                </button>
                 <div className="flex items-center gap-1.5 pl-2 border-l border-light-outline-variant">
                   <span className="text-[11px] font-semibold text-light-on-surface-variant">Default Time:</span>
                   <input
@@ -835,7 +846,7 @@ export default function AttendanceLedger({ currentUser }) {
                   </tr>
                 ) : (
                   filteredRoster.map((row, idx) => {
-                    const isAbsentLike = row.status === 'Absent' || row.status === 'Excused'
+                    const isAbsentLike = row.status === 'Absent' || row.status === 'No Class Today'
                     return (
                       <tr
                         key={row.student_id}
@@ -1065,7 +1076,7 @@ export default function AttendanceLedger({ currentUser }) {
                     exportToPdf({
                       title: 'Bixcel LMS — Attendance Ledger Report',
                       subtitle: `Generated on ${todayISO()} • Filter: ${ledgerFromDate || 'All'} to ${ledgerToDate || 'All'} • Batch: ${ledgerBatch}`,
-                      summaryLine: `Total: ${ledgerSummary.total}   |   Present: ${ledgerSummary.present}   |   Late/Half: ${ledgerSummary.late + ledgerSummary.half_day}   |   Absent/Excused: ${ledgerSummary.absent + ledgerSummary.excused}   |   Rate: ${ledgerSummary.attendance_rate}%`,
+                      summaryLine: `Total: ${ledgerSummary.total}   |   Present: ${ledgerSummary.present}   |   Late: ${ledgerSummary.late}   |   Absent: ${ledgerSummary.absent}   |   No Class: ${ledgerSummary.no_class || 0}   |   Rate: ${ledgerSummary.attendance_rate}%`,
                       rows: ledgerRows,
                       filename: `attendance-ledger-${todayISO()}.pdf`,
                     })
@@ -1255,7 +1266,7 @@ export default function AttendanceLedger({ currentUser }) {
                   exportToPdf({
                     title: `Student Attendance Report — ${selectedCalendarStudent?.full_name || 'Student'} (${selectedCalendarStudent?.student_code || ''})`,
                     subtitle: `Month: ${calMonth} • Batch: ${selectedCalendarStudent?.batch_code || '--'} • Track: ${selectedCalendarStudent?.track || 'General'}`,
-                    summaryLine: `Sessions: ${calSummary.total}   |   Present: ${calSummary.present}   |   Late/Half: ${calSummary.lateOrHalf}   |   Absent/Excused: ${calSummary.absentOrExcused}   |   Total Time: ${formatDuration(calSummary.totalMins)}   |   Rate: ${calSummary.rate}%`,
+                    summaryLine: `Sessions: ${calSummary.total}   |   Present: ${calSummary.present}   |   Late: ${calSummary.late}   |   Absent: ${calSummary.absent}   |   No Class: ${calSummary.noClass}   |   Total Time: ${formatDuration(calSummary.totalMins)}   |   Rate: ${calSummary.rate}%`,
                     rows: calRecords,
                     filename: `attendance-${selectedCalendarStudent?.student_code || 'student'}-${calMonth}.pdf`,
                   })

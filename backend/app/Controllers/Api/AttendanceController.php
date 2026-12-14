@@ -358,34 +358,31 @@ class AttendanceController extends BaseController
         $present = 0;
         $absent = 0;
         $late = 0;
-        $halfDay = 0;
-        $excused = 0;
+        $noClass = 0;
 
         foreach ($rows as $r) {
-            $st = strtolower((string) ($r['status'] ?? ''));
+            $st = strtolower(trim((string) ($r['status'] ?? '')));
             if ($st === 'present') {
                 $present++;
             } elseif ($st === 'late') {
                 $late++;
-            } elseif ($st === 'half day' || $st === 'half_day') {
-                $halfDay++;
-            } elseif ($st === 'excused') {
-                $excused++;
+            } elseif ($st === 'no class today' || $st === 'no class' || $st === 'no_class') {
+                $noClass++;
             } else {
                 $absent++;
             }
         }
 
-        $effectivePresent = $present + $late + ($halfDay * 0.5);
-        $rate = $total > 0 ? round(($effectivePresent / $total) * 100, 1) : 0;
+        $classDays = max(0, $total - $noClass);
+        $effectivePresent = $present + $late;
+        $rate = $classDays > 0 ? round(($effectivePresent / $classDays) * 100, 1) : 0;
 
         return [
             'total'           => $total,
             'present'         => $present,
             'late'            => $late,
-            'half_day'        => $halfDay,
             'absent'          => $absent,
-            'excused'         => $excused,
+            'no_class'        => $noClass,
             'attendance_rate' => $rate,
         ];
     }
