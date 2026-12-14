@@ -380,6 +380,10 @@ export const apiService = {
     const response = await apiClient.post('/fees/collect', paymentData)
     return response.data
   },
+  reverseFeePayment: async (payload) => {
+    const response = await apiClient.post('/fees/reverse', payload)
+    return response.data
+  },
   getFeeReceipt: async (receiptNo) => {
     const response = await apiClient.get(`/fees/receipt/${receiptNo}`)
     return response.data

@@ -154,6 +154,102 @@ class DatabaseBootstrapper
                 }
             }
 
+            // Normalized Student Fee Management Tables
+            if (!$db->tableExists('student_fee_accounts')) {
+                $forge = \Config\Database::forge();
+                $forge->addField([
+                    'id'                  => ['type' => 'INT', 'constraint' => 11, 'unsigned' => false, 'auto_increment' => true],
+                    'student_id'          => ['type' => 'INT', 'constraint' => 11, 'null' => true],
+                    'student_code'        => ['type' => 'VARCHAR', 'constraint' => 50],
+                    'invoice_id'          => ['type' => 'INT', 'constraint' => 11, 'null' => true],
+                    'total_fee'           => ['type' => 'DECIMAL', 'constraint' => '12,2', 'default' => 0],
+                    'total_paid'          => ['type' => 'DECIMAL', 'constraint' => '12,2', 'default' => 0],
+                    'outstanding_balance' => ['type' => 'DECIMAL', 'constraint' => '12,2', 'default' => 0],
+                    'created_at'          => ['type' => 'DATETIME', 'null' => true],
+                    'updated_at'          => ['type' => 'DATETIME', 'null' => true],
+                ]);
+                $forge->addKey('id', true);
+                $forge->addUniqueKey('student_code');
+                $forge->createTable('student_fee_accounts', true);
+            }
+
+            if (!$db->tableExists('student_fee_installments')) {
+                $forge = \Config\Database::forge();
+                $forge->addField([
+                    'id'                 => ['type' => 'INT', 'constraint' => 11, 'unsigned' => false, 'auto_increment' => true],
+                    'fee_account_id'     => ['type' => 'INT', 'constraint' => 11],
+                    'installment_number' => ['type' => 'INT', 'constraint' => 11, 'default' => 1],
+                    'installment_name'   => ['type' => 'VARCHAR', 'constraint' => 150],
+                    'due_date'           => ['type' => 'DATE', 'null' => true],
+                    'installment_amount' => ['type' => 'DECIMAL', 'constraint' => '12,2', 'default' => 0],
+                    'created_at'         => ['type' => 'DATETIME', 'null' => true],
+                    'updated_at'         => ['type' => 'DATETIME', 'null' => true],
+                ]);
+                $forge->addKey('id', true);
+                $forge->addKey('fee_account_id');
+                $forge->createTable('student_fee_installments', true);
+            }
+
+            if (!$db->tableExists('student_fee_payments')) {
+                $forge = \Config\Database::forge();
+                $forge->addField([
+                    'id'                         => ['type' => 'INT', 'constraint' => 11, 'unsigned' => false, 'auto_increment' => true],
+                    'receipt_number'             => ['type' => 'VARCHAR', 'constraint' => 50],
+                    'fee_account_id'             => ['type' => 'INT', 'constraint' => 11],
+                    'student_id'                 => ['type' => 'INT', 'constraint' => 11, 'null' => true],
+                    'student_code'               => ['type' => 'VARCHAR', 'constraint' => 50, 'null' => true],
+                    'payment_date'               => ['type' => 'DATE', 'null' => true],
+                    'payment_method'             => ['type' => 'VARCHAR', 'constraint' => 50, 'default' => 'UPI'],
+                    'transaction_reference'      => ['type' => 'VARCHAR', 'constraint' => 100, 'null' => true],
+                    'amount'                     => ['type' => 'DECIMAL', 'constraint' => '12,2', 'default' => 0],
+                    'notes'                      => ['type' => 'TEXT', 'null' => true],
+                    'payment_status'             => ['type' => 'VARCHAR', 'constraint' => 30, 'default' => 'Success'],
+                    'total_fee_snapshot'         => ['type' => 'DECIMAL', 'constraint' => '12,2', 'default' => 0],
+                    'previous_paid_snapshot'     => ['type' => 'DECIMAL', 'constraint' => '12,2', 'default' => 0],
+                    'total_paid_snapshot'        => ['type' => 'DECIMAL', 'constraint' => '12,2', 'default' => 0],
+                    'remaining_balance_snapshot' => ['type' => 'DECIMAL', 'constraint' => '12,2', 'default' => 0],
+                    'installment_label_snapshot' => ['type' => 'VARCHAR', 'constraint' => 255, 'null' => true],
+                    'idempotency_key'            => ['type' => 'VARCHAR', 'constraint' => 100, 'null' => true],
+                    'reversed_payment_id'        => ['type' => 'INT', 'constraint' => 11, 'null' => true],
+                    'created_by'                 => ['type' => 'VARCHAR', 'constraint' => 100, 'null' => true],
+                    'created_at'                 => ['type' => 'DATETIME', 'null' => true],
+                ]);
+                $forge->addKey('id', true);
+                $forge->addUniqueKey('receipt_number');
+                $forge->addKey('fee_account_id');
+                $forge->createTable('student_fee_payments', true);
+            }
+
+            if (!$db->tableExists('student_fee_payment_allocations')) {
+                $forge = \Config\Database::forge();
+                $forge->addField([
+                    'id'               => ['type' => 'INT', 'constraint' => 11, 'unsigned' => false, 'auto_increment' => true],
+                    'payment_id'       => ['type' => 'INT', 'constraint' => 11],
+                    'installment_id'   => ['type' => 'INT', 'constraint' => 11],
+                    'allocated_amount' => ['type' => 'DECIMAL', 'constraint' => '12,2', 'default' => 0],
+                    'created_at'       => ['type' => 'DATETIME', 'null' => true],
+                ]);
+                $forge->addKey('id', true);
+                $forge->addKey('payment_id');
+                $forge->addKey('installment_id');
+                $forge->createTable('student_fee_payment_allocations', true);
+            }
+
+            if (!$db->tableExists('student_fee_audit_logs')) {
+                $forge = \Config\Database::forge();
+                $forge->addField([
+                    'id'             => ['type' => 'INT', 'constraint' => 11, 'unsigned' => false, 'auto_increment' => true],
+                    'fee_account_id' => ['type' => 'INT', 'constraint' => 11, 'null' => true],
+                    'student_code'   => ['type' => 'VARCHAR', 'constraint' => 50, 'null' => true],
+                    'action'         => ['type' => 'VARCHAR', 'constraint' => 60],
+                    'details'        => ['type' => 'TEXT', 'null' => true],
+                    'actor'          => ['type' => 'VARCHAR', 'constraint' => 100, 'null' => true],
+                    'created_at'     => ['type' => 'DATETIME', 'null' => true],
+                ]);
+                $forge->addKey('id', true);
+                $forge->createTable('student_fee_audit_logs', true);
+            }
+
             // Student Admissions Wizard tables
             if (!$db->tableExists('student_admissions')) {
                 $forge = \Config\Database::forge();

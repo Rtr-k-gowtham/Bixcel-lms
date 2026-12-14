@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react'
 import { apiService } from '../../services/api'
+import FeeReceiptModal from './FeeReceiptModal'
 
 // Helper: 1st and last day of current month (YYYY-MM-DD)
 const getCurrentMonthRange = () => {
@@ -95,6 +96,16 @@ export function FeeBalanceScreen({ onNavigate }) {
   const [collectDate, setCollectDate] = useState(() => new Date().toISOString().slice(0, 10))
   const [collectRef, setCollectRef] = useState('')
   const [collectNotes, setCollectNotes] = useState('Tuition balance settlement')
+  const [selectedInstallment, setSelectedInstallment] = useState(null)
+  const [collectAllMode, setCollectAllMode] = useState(false)
+  const [manualAllocationMode, setManualAllocationMode] = useState(false)
+  const [manualAllocations, setManualAllocations] = useState({})
+  const [showInstallmentEditor, setShowInstallmentEditor] = useState(false)
+  const [editableInstallments, setEditableInstallments] = useState([])
+  const [historySearch, setHistorySearch] = useState('')
+  const [historyMethod, setHistoryMethod] = useState('all')
+  const [historyDate, setHistoryDate] = useState('')
+  const [historyInstallment, setHistoryInstallment] = useState('all')
   const [isSubmitting, setIsSubmitting] = useState(false)
 
   // Reminder Modal Form State
@@ -519,6 +530,12 @@ export function FeeBalanceScreen({ onNavigate }) {
   const handleOpenCollect = (item, customAmount = null) => {
     if (!item) return
     setCollectTarget(item)
+    setSelectedInstallment(null)
+    setCollectAllMode(false)
+    setManualAllocationMode(false)
+    setManualAllocations({})
+    setShowInstallmentEditor(false)
+    setEditableInstallments(Array.isArray(item.fee_schedule) ? item.fee_schedule : [])
     const tot = Number(item.total_amount) || 0
     const bal = Number(item.balance_due) || 0
     setCollectTotalFee(tot)
@@ -527,9 +544,9 @@ export function FeeBalanceScreen({ onNavigate }) {
       setCollectAmount(Number(customAmount))
     } else {
       setCollectMode(bal > 0 ? 'due' : 'custom')
-      setCollectAmount(bal > 0 ? bal : 5000)
+      setCollectAmount(bal > 0 ? bal : 0)
     }
-    setCollectMethod('Bank Transfer')
+    setCollectMethod('UPI')
     setCollectDate(new Date().toISOString().slice(0, 10))
     setCollectRef('')
     setCollectNotes(`Settlement for invoice ${item.invoice_no || item.student_id || ''}`)
@@ -538,12 +555,37 @@ export function FeeBalanceScreen({ onNavigate }) {
   // Handle Payment Submit
   const handleConfirmCollect = async (e) => {
     e.preventDefault()
-    if (!collectTarget) return
-    const amt = Number(collectAmount)
+    if (!collectTarget || isSubmitting) return
+    const amt = Math.round((Number(collectAmount) || 0) * 100) / 100
     const totAmt = Math.max(0, Number(collectTotalFee) || 0)
+    const dueNowCheck = Math.max(0, totAmt - (Number(collectTarget.paid_amount) || 0))
+
     if (amt <= 0) {
-      alert('Please enter a valid payment amount.')
+      alert('Payment amount must be greater than zero.')
       return
+    }
+    if (amt > dueNowCheck + 0.01) {
+      alert(`Payment amount (₹${formatCurrency(amt)}) cannot exceed the outstanding student balance (₹${formatCurrency(dueNowCheck)}).`)
+      return
+    }
+
+    let allocationsPayload = undefined
+    if (collectAllMode && manualAllocationMode) {
+      const entries = Object.entries(manualAllocations)
+        .map(([instId, val]) => ({ installment_id: Number(instId), amount: Math.round((Number(val) || 0) * 100) / 100 }))
+        .filter((x) => x.amount > 0)
+      const allocSum = entries.reduce((s, x) => s + x.amount, 0)
+      if (Math.abs(allocSum - amt) > 0.01) {
+        alert(`Total manual allocations (₹${formatCurrency(allocSum)}) must equal the payment amount (₹${formatCurrency(amt)}).`)
+        return
+      }
+      allocationsPayload = entries
+    } else if (selectedInstallment) {
+      const instDue = Number(selectedInstallment.due_amount ?? Math.max(0, Number(selectedInstallment.amount) - Number(selectedInstallment.paid_amount || 0)))
+      if (amt > instDue + 0.01) {
+        alert(`Payment (₹${formatCurrency(amt)}) exceeds ${selectedInstallment.label} remaining due (₹${formatCurrency(instDue)}). Use 'Collect All Installments' to pay across multiple installments.`)
+        return
+      }
     }
 
     setIsSubmitting(true)
@@ -556,6 +598,9 @@ export function FeeBalanceScreen({ onNavigate }) {
         payment_date: collectDate,
         transaction_ref: collectRef.trim(),
         notes: collectNotes,
+        idempotency_key: `${collectTarget.student_id}-${Date.now()}-${amt}`,
+        ...(selectedInstallment?.id ? { installment_id: selectedInstallment.id } : {}),
+        ...(allocationsPayload ? { allocations: allocationsPayload } : {}),
       })
 
       const srvLedger = res?.data?.ledger || {}
@@ -585,45 +630,87 @@ export function FeeBalanceScreen({ onNavigate }) {
       setCollectRef('')
 
       const createdTxn = res?.data?.transaction
-        ? res.data.transaction
-        : {
-            id: Date.now(),
-            txn_id: collectRef.trim() || `TXN-${Date.now().toString().slice(-4)}`,
-            receipt_no: `RCP-${Date.now().toString().slice(-4)}`,
-            student_id: collectTarget.student_id,
-            student_name: collectTarget.student_name,
-            course: collectTarget.track || 'Course',
-            batch: collectTarget.batch_code || '--',
-            payment_date: collectDate,
-            method: collectMethod,
-            amount: amt,
-            status: 'Success',
-            notes: collectNotes,
-          }
-      setTransactions((prev) => [createdTxn, ...prev])
-      setReceiptTarget({
-        ...createdTxn,
-        total_fee: updatedItem.total_amount,
-        balance: updatedItem.balance_due,
-      })
+      if (createdTxn) {
+        setTransactions((prev) => [createdTxn, ...prev])
+        setReceiptTarget({ ...createdTxn, phone: collectTarget.phone || '' })
+      }
+      setSelectedInstallment(null)
+      setCollectAllMode(false)
+      setManualAllocationMode(false)
+      setManualAllocations({})
 
       showToast(`Payment of ₹${formatCurrency(amt)} recorded in ledger for ${collectTarget.student_name}.`)
-    } catch {
-      showToast(`Payment of ₹${formatCurrency(amt)} recorded locally for ${collectTarget.student_name}.`)
-      const newPaid = Number(collectTarget.paid_amount || 0) + amt
-      const newBal = Math.max(0, totAmt - newPaid)
+    } catch (err) {
+      alert(err?.response?.data?.messages ? Object.values(err.response.data.messages).join('\n') : (err?.response?.data?.message || err.message || 'Payment collection failed.'))
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
+  const handleSaveInstallmentPlan = async () => {
+    if (!collectTarget) return
+    const totAmt = Math.max(0, Number(collectTotalFee) || 0)
+    setIsSubmitting(true)
+    try {
+      const res = await apiService.saveFeeSchedule({
+        student_id: collectTarget.student_id,
+        total_amount: totAmt,
+        fee_schedule: editableInstallments,
+        actor: 'Admin',
+      })
+      const snap = res?.data || {}
       const updatedItem = {
         ...collectTarget,
-        total_amount: totAmt,
-        paid_amount: newPaid,
-        balance_due: newBal,
-        status: newBal <= 0 ? 'Paid' : 'Partial Payment',
+        total_amount: snap.total_fee ?? totAmt,
+        paid_amount: snap.paid_amount ?? collectTarget.paid_amount,
+        balance_due: snap.balance_due ?? Math.max(0, totAmt - (Number(collectTarget.paid_amount) || 0)),
+        fee_schedule: Array.isArray(snap.fee_schedule) ? snap.fee_schedule : editableInstallments,
+        due_date: snap.due_date ?? collectTarget.due_date,
+        status: snap.status ?? collectTarget.status,
       }
-      setLedgers((prev) =>
-        prev.map((l) => (l?.student_id === collectTarget.student_id ? { ...l, ...updatedItem } : l))
-      )
+      setLedgers((prev) => prev.map((l) => (l?.student_id === collectTarget.student_id ? { ...l, ...updatedItem } : l)))
       setCollectTarget(updatedItem)
-      setCollectAmount(newBal > 0 ? newBal : 0)
+      setEditableInstallments(updatedItem.fee_schedule || [])
+      setShowInstallmentEditor(false)
+      showToast('Fee & installment schedule updated safely.')
+    } catch (err) {
+      alert(err?.response?.data?.messages ? Object.values(err.response.data.messages).join('\n') : (err?.response?.data?.message || err.message || 'Failed to update schedule.'))
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
+  const handleReversePayment = async (txn) => {
+    if (!txn?.id) return
+    const reason = window.prompt(`Reverse receipt ${txn.receipt_no || txn.receipt_number} (₹${formatCurrency(txn.amount)})?\nEnter reversal reason:`, 'Incorrect entry / Refund')
+    if (reason === null) return
+    setIsSubmitting(true)
+    try {
+      const res = await apiService.reverseFeePayment({
+        payment_id: txn.id,
+        reason: reason.trim() || 'Reversed by administrator',
+        role: 'admin',
+        actor: 'Admin',
+      })
+      const snap = res?.data?.ledger || {}
+      setTransactions((prev) =>
+        prev.map((t) => (t.id === txn.id ? { ...t, payment_status: 'Reversed', status: 'Reversed', notes: `${t.notes ? t.notes + ' | ' : ''}REVERSED: ${reason}` } : t))
+      )
+      if (collectTarget) {
+        const updatedItem = {
+          ...collectTarget,
+          total_amount: snap.total_fee ?? collectTarget.total_amount,
+          paid_amount: snap.paid_amount ?? collectTarget.paid_amount,
+          balance_due: snap.balance_due ?? collectTarget.balance_due,
+          fee_schedule: Array.isArray(snap.fee_schedule) ? snap.fee_schedule : collectTarget.fee_schedule,
+          status: snap.status ?? collectTarget.status,
+        }
+        setCollectTarget(updatedItem)
+        setLedgers((prev) => prev.map((l) => (l?.student_id === collectTarget.student_id ? { ...l, ...updatedItem } : l)))
+      }
+      showToast(`Receipt ${txn.receipt_no || txn.receipt_number} reversed.`)
+    } catch (err) {
+      alert(err?.response?.data?.message || err.message || 'Failed to reverse payment.')
     } finally {
       setIsSubmitting(false)
     }
@@ -728,15 +815,22 @@ export function FeeBalanceScreen({ onNavigate }) {
         const dueNow = Math.max(0, totalFee - paidSoFar)
         const payNow = Math.max(0, Number(collectAmount) || 0)
         const newRemaining = Math.max(0, dueNow - payNow)
-        const excessCredit = Math.max(0, payNow - dueNow)
         const pctPaid = totalFee > 0 ? Math.min(100, Math.round((paidSoFar / totalFee) * 100)) : 100
         const scheduleList = Array.isArray(collectTarget.fee_schedule) ? collectTarget.fee_schedule : []
-        const totalScheduledInst = scheduleList.reduce((s, x) => s + (Number(x.amount) || 0), 0)
-        const studentTxns = transactions.filter(
+        const totalScheduledDue = scheduleList.reduce((s, x) => s + (Number(x.due_amount ?? Math.max(0, Number(x.amount || 0) - Number(x.paid_amount || 0))) || 0), 0)
+        const studentTxnsAll = transactions.filter(
           (t) =>
             (t.student_id && collectTarget.student_id && t.student_id === collectTarget.student_id) ||
             (t.student_name && collectTarget.student_name && t.student_name.toLowerCase() === collectTarget.student_name.toLowerCase())
         )
+        const studentTxns = studentTxnsAll.filter((t) => {
+          const q = historySearch.trim().toLowerCase()
+          if (q && !(t.receipt_no || t.receipt_number || '').toLowerCase().includes(q) && !(t.txn_id || '').toLowerCase().includes(q)) return false
+          if (historyMethod !== 'all' && (t.method || '').toLowerCase() !== historyMethod.toLowerCase()) return false
+          if (historyDate && String(t.payment_date || '').slice(0, 10) !== historyDate) return false
+          if (historyInstallment !== 'all' && !String(t.installment_number || t.installment_label_snapshot || '').includes(`#${historyInstallment}`)) return false
+          return true
+        })
 
         return (
           <div className="flex flex-col gap-4 animate-fadeIn">
@@ -873,11 +967,9 @@ export function FeeBalanceScreen({ onNavigate }) {
                       </div>
                     </div>
                     <div className="p-2.5 rounded-lg bg-sky-50/50 border border-sky-200">
-                      <div className="text-[10px] font-semibold text-sky-900 uppercase">
-                        {excessCredit > 0 ? 'Advance Credit' : 'Balance After Pay'}
-                      </div>
+                      <div className="text-[10px] font-semibold text-sky-900 uppercase">Balance After Pay</div>
                       <div className="font-mono font-bold text-sm text-sky-800 mt-1">
-                        ₹{formatCurrency(excessCredit > 0 ? excessCredit : newRemaining)}
+                        ₹{formatCurrency(newRemaining)}
                       </div>
                     </div>
                   </div>
@@ -889,22 +981,135 @@ export function FeeBalanceScreen({ onNavigate }) {
                     <h2 className="font-title text-sm font-bold text-light-on-surface">
                       Installment Breakdown ({scheduleList.length})
                     </h2>
-                    {scheduleList.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
                         onClick={() => {
-                          setCollectMode('custom')
-                          setCollectAmount(totalScheduledInst || dueNow)
+                          setEditableInstallments(scheduleList.map((x) => ({ ...x })))
+                          setShowInstallmentEditor((s) => !s)
                         }}
-                        className="px-2.5 py-1 rounded bg-light-primary text-white text-[11px] font-bold hover:bg-light-primary-container cursor-pointer"
+                        className="px-2.5 py-1 rounded border border-light-outline-variant bg-white text-[11px] font-semibold hover:bg-light-surface-container-low cursor-pointer"
                       >
-                        Collect All Installments (₹{formatCurrency(totalScheduledInst || dueNow)})
+                        {showInstallmentEditor ? 'Close Editor' : 'Manage Installments'}
                       </button>
-                    )}
+                      {scheduleList.length > 0 && dueNow > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedInstallment(null)
+                            setCollectAllMode(true)
+                            setCollectMode('due')
+                            setCollectAmount(totalScheduledDue || dueNow)
+                          }}
+                          className="px-2.5 py-1 rounded bg-light-primary text-white text-[11px] font-bold hover:bg-light-primary-container cursor-pointer"
+                        >
+                          Collect All Installments (₹{formatCurrency(totalScheduledDue || dueNow)})
+                        </button>
+                      )}
+                    </div>
                   </div>
+
+                  {showInstallmentEditor && (
+                    <div className="p-4 border-b border-light-outline-variant bg-light-surface-container-low/30 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-bold">Edit / Divide Installments (Preserves Paid History)</span>
+                        <div className="flex flex-wrap items-center gap-1">
+                          {[2, 3, 4].map((cnt) => (
+                            <button
+                              key={cnt}
+                              type="button"
+                              onClick={() => {
+                                const paidRows = editableInstallments.filter((r) => (Number(r.paid_amount) || 0) > 0)
+                                const paidSum = paidRows.reduce((s, r) => s + Number(r.amount || 0), 0)
+                                const rem = Math.max(0, totalFee - paidSum)
+                                const base = Math.floor(rem / cnt)
+                                const extra = rem - base * cnt
+                                const newRows = Array.from({ length: cnt }, (_, i) => {
+                                  const d = new Date()
+                                  d.setDate(d.getDate() + 30 * (i + 1))
+                                  return {
+                                    label: `Installment ${paidRows.length + i + 1}`,
+                                    due_date: d.toISOString().slice(0, 10),
+                                    amount: i === 0 ? base + extra : base,
+                                    paid_amount: 0,
+                                  }
+                                })
+                                setEditableInstallments([...paidRows, ...newRows])
+                              }}
+                              className="px-2 py-0.5 rounded border border-light-outline-variant bg-white text-[10px] font-semibold"
+                            >
+                              Divide Remaining ÷ {cnt}
+                            </button>
+                          ))}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const d = new Date()
+                              d.setDate(d.getDate() + 30 * (editableInstallments.length + 1))
+                              setEditableInstallments((prev) => [
+                                ...prev,
+                                { label: `Installment ${prev.length + 1}`, due_date: d.toISOString().slice(0, 10), amount: 0, paid_amount: 0 },
+                              ])
+                            }}
+                            className="px-2 py-0.5 rounded bg-light-primary/10 text-light-primary text-[10px] font-bold"
+                          >
+                            + Add
+                          </button>
+                        </div>
+                      </div>
+                      <div className="space-y-1.5">
+                        {editableInstallments.map((row, i) => {
+                          const hasPaid = (Number(row.paid_amount) || 0) > 0
+                          return (
+                            <div key={row.id || i} className="grid grid-cols-12 gap-2 items-center">
+                              <input
+                                type="text"
+                                value={row.label || ''}
+                                onChange={(e) => setEditableInstallments((prev) => prev.map((r, idx) => (idx === i ? { ...r, label: e.target.value } : r)))}
+                                className="col-span-4 px-2 py-1 text-xs rounded border border-light-outline-variant bg-white"
+                              />
+                              <input
+                                type="date"
+                                value={row.due_date || ''}
+                                onChange={(e) => setEditableInstallments((prev) => prev.map((r, idx) => (idx === i ? { ...r, due_date: e.target.value } : r)))}
+                                className="col-span-4 px-2 py-1 text-xs rounded border border-light-outline-variant bg-white"
+                              />
+                              <input
+                                type="number"
+                                min={hasPaid ? Number(row.paid_amount) : 0}
+                                value={row.amount ?? 0}
+                                onChange={(e) => setEditableInstallments((prev) => prev.map((r, idx) => (idx === i ? { ...r, amount: Number(e.target.value) || 0 } : r)))}
+                                className="col-span-3 px-2 py-1 text-xs font-mono rounded border border-light-outline-variant bg-white"
+                              />
+                              <button
+                                type="button"
+                                disabled={hasPaid}
+                                onClick={() => setEditableInstallments((prev) => prev.filter((_, idx) => idx !== i))}
+                                className="col-span-1 text-rose-600 disabled:opacity-30 flex justify-center"
+                                title={hasPaid ? 'Cannot remove installment with recorded payments' : 'Remove'}
+                              >
+                                <span className="material-symbols-outlined text-[15px]">delete</span>
+                              </button>
+                            </div>
+                          )
+                        })}
+                      </div>
+                      <div className="flex justify-end gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={handleSaveInstallmentPlan}
+                          disabled={isSubmitting}
+                          className="px-3 py-1 rounded bg-light-primary text-white text-xs font-bold hover:bg-light-primary-container"
+                        >
+                          {isSubmitting ? 'Saving...' : 'Save Fee & Installments'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
                   {scheduleList.length === 0 ? (
                     <div className="p-4 text-xs text-light-on-surface-variant">
-                      No custom installment splits scheduled. You can collect the full due or any custom amount on the right.
+                      No installments configured. Click <strong>Manage Installments</strong> to create or split installments.
                     </div>
                   ) : (
                     <table className="w-full text-left border-collapse text-xs">
@@ -923,13 +1128,19 @@ export function FeeBalanceScreen({ onNavigate }) {
                       <tbody className="divide-y divide-light-outline-variant/60">
                         {scheduleList.map((inst, idx) => {
                           const iAmt = Number(inst.amount || 0)
-                          const iPaid = Number(inst.paid_amount ?? (inst.status === 'Paid' ? iAmt : 0))
+                          const iPaid = Number(inst.paid_amount ?? 0)
                           const iDue = Number(inst.due_amount ?? Math.max(0, iAmt - iPaid))
-                          const iStatus = inst.status || (iDue <= 0 ? 'Paid' : iPaid > 0 ? 'Partial' : 'Pending')
+                          const iStatus = inst.status || (iDue <= 0 ? 'Paid' : iPaid > 0 ? 'Partially Paid' : 'Pending')
+                          const iPct = iAmt > 0 ? Math.min(100, Math.round((iPaid / iAmt) * 100)) : 100
                           return (
-                            <tr key={idx} className="hover:bg-light-surface-container-low/30">
-                              <td className="px-3.5 py-2 font-mono text-light-on-surface-variant">{idx + 1}</td>
-                              <td className="px-3 py-2 font-semibold">{inst.label || `Installment ${idx + 1}`}</td>
+                            <tr key={inst.id || idx} className="hover:bg-light-surface-container-low/30">
+                              <td className="px-3.5 py-2 font-mono text-light-on-surface-variant">{inst.installment_number || idx + 1}</td>
+                              <td className="px-3 py-2">
+                                <div className="font-semibold">{inst.label || `Installment ${idx + 1}`}</div>
+                                <div className="w-24 h-1 rounded-full bg-slate-200 overflow-hidden mt-1">
+                                  <div className="h-full bg-emerald-600" style={{ width: `${iPct}%` }} />
+                                </div>
+                              </td>
                               <td className="px-3 py-2 font-mono">{inst.due_date || '--'}</td>
                               <td className="px-3 py-2 font-mono text-right">₹{formatCurrency(iAmt)}</td>
                               <td className="px-3 py-2 font-mono text-emerald-700 text-right">₹{formatCurrency(iPaid)}</td>
@@ -939,25 +1150,33 @@ export function FeeBalanceScreen({ onNavigate }) {
                                   className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                                     iStatus === 'Paid'
                                       ? 'bg-emerald-100 text-emerald-800'
-                                      : iStatus === 'Partial'
+                                      : iStatus === 'Partially Paid' || iStatus === 'Partial'
                                         ? 'bg-amber-100 text-amber-800'
-                                        : 'bg-slate-100 text-slate-700'
+                                        : iStatus === 'Overdue'
+                                          ? 'bg-rose-100 text-rose-800'
+                                          : 'bg-slate-100 text-slate-700'
                                   }`}
                                 >
                                   {iStatus}
                                 </span>
                               </td>
                               <td className="px-3.5 py-2 text-right">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setCollectMode('custom')
-                                    setCollectAmount(iDue > 0 ? iDue : iAmt)
-                                  }}
-                                  className="px-2.5 py-1 rounded border border-light-primary/40 text-light-primary text-[11px] font-semibold hover:bg-light-primary/10 cursor-pointer"
-                                >
-                                  Collect
-                                </button>
+                                {iDue > 0 ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setSelectedInstallment(inst)
+                                      setCollectAllMode(false)
+                                      setCollectMode('custom')
+                                      setCollectAmount(iDue)
+                                    }}
+                                    className="px-2.5 py-1 rounded border border-light-primary/40 text-light-primary text-[11px] font-semibold hover:bg-light-primary/10 cursor-pointer"
+                                  >
+                                    Collect
+                                  </button>
+                                ) : (
+                                  <span className="text-[10px] font-bold text-emerald-700">✓ Settled</span>
+                                )}
                               </td>
                             </tr>
                           )
@@ -969,66 +1188,119 @@ export function FeeBalanceScreen({ onNavigate }) {
 
                 {/* 4. All Student Payment History Card */}
                 <div className="rounded-xl border border-light-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface overflow-hidden">
-                  <div className="px-4 py-3 border-b border-light-outline-variant bg-light-surface-container-low/40 flex items-center justify-between">
+                  <div className="px-4 py-3 border-b border-light-outline-variant bg-light-surface-container-low/40 flex flex-wrap items-center justify-between gap-2">
                     <h2 className="font-title text-sm font-bold text-light-on-surface">
                       Student Payment History ({studentTxns.length})
                     </h2>
-                    <span className="text-[11px] text-light-on-surface-variant">All recorded receipts</span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <input
+                        type="search"
+                        value={historySearch}
+                        onChange={(e) => setHistorySearch(e.target.value)}
+                        placeholder="Search REC-#..."
+                        className="px-2 py-1 text-[11px] rounded border border-light-outline-variant bg-white w-28"
+                      />
+                      <input
+                        type="date"
+                        value={historyDate}
+                        onChange={(e) => setHistoryDate(e.target.value)}
+                        className="px-2 py-1 text-[11px] rounded border border-light-outline-variant bg-white"
+                      />
+                      <select
+                        value={historyMethod}
+                        onChange={(e) => setHistoryMethod(e.target.value)}
+                        className="px-2 py-1 text-[11px] rounded border border-light-outline-variant bg-white"
+                      >
+                        <option value="all">All Methods</option>
+                        <option value="Cash">Cash</option>
+                        <option value="UPI">UPI</option>
+                        <option value="Bank Transfer">Bank Transfer</option>
+                        <option value="Card">Card</option>
+                        <option value="Other">Other</option>
+                      </select>
+                      <select
+                        value={historyInstallment}
+                        onChange={(e) => setHistoryInstallment(e.target.value)}
+                        className="px-2 py-1 text-[11px] rounded border border-light-outline-variant bg-white"
+                      >
+                        <option value="all">All Inst.</option>
+                        {scheduleList.map((inst, idx) => (
+                          <option key={inst.id || idx} value={inst.installment_number || idx + 1}>
+                            Inst #{inst.installment_number || idx + 1}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                   </div>
                   <div className="overflow-x-auto">
                     <table className="w-full text-left border-collapse text-xs">
                       <thead>
                         <tr className="border-b border-light-outline-variant bg-light-surface-container-low/60 text-[10px] font-bold uppercase text-light-on-surface-variant">
-                          <th className="px-3.5 py-2">Date</th>
+                          <th className="px-3 py-2">Date</th>
                           <th className="px-3 py-2">Receipt / Ref</th>
+                          <th className="px-3 py-2">Inst. #</th>
                           <th className="px-3 py-2">Method</th>
                           <th className="px-3 py-2 text-right">Amount</th>
-                          <th className="px-3.5 py-2">Notes</th>
-                          <th className="px-3.5 py-2 text-right">Receipt</th>
+                          <th className="px-3 py-2 text-center">Status</th>
+                          <th className="px-3 py-2">Notes</th>
+                          <th className="px-3 py-2 text-right">Receipt Action</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-light-outline-variant/60">
                         {studentTxns.length === 0 ? (
                           <tr>
-                            <td colSpan={6} className="px-4 py-6 text-center text-light-on-surface-variant">
+                            <td colSpan={8} className="px-4 py-6 text-center text-light-on-surface-variant">
                               No payment receipts recorded yet for this student.
                             </td>
                           </tr>
                         ) : (
-                          studentTxns.map((t, idx) => (
-                            <tr key={t.id || idx} className="hover:bg-light-surface-container-low/30">
-                              <td className="px-3.5 py-2 font-mono whitespace-nowrap">
-                                {String(t.payment_date || '').slice(0, 10) || '--'}
-                              </td>
-                              <td className="px-3 py-2 font-mono">
-                                <div className="font-bold text-light-primary">{t.receipt_no || '--'}</div>
-                                <div className="text-[10px] text-light-on-surface-variant">{t.txn_id || ''}</div>
-                              </td>
-                              <td className="px-3 py-2">{t.method || 'UPI'}</td>
-                              <td className="px-3 py-2 font-mono font-bold text-emerald-700 text-right">
-                                ₹{formatCurrency(t.amount)}
-                              </td>
-                              <td className="px-3.5 py-2 text-light-on-surface-variant truncate max-w-[160px]">
-                                {t.notes || '--'}
-                              </td>
-                              <td className="px-3.5 py-2 text-right whitespace-nowrap">
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setReceiptTarget({
-                                      ...t,
-                                      total_fee: collectTarget.total_amount,
-                                      balance: collectTarget.balance_due,
-                                    })
-                                  }
-                                  className="inline-flex items-center gap-1 px-2 py-1 rounded border border-light-primary/30 text-light-primary hover:bg-light-primary/10 text-[11px] font-semibold cursor-pointer"
-                                >
-                                  <span className="material-symbols-outlined text-[14px]">receipt_long</span>
-                                  <span>Print / PDF</span>
-                                </button>
-                              </td>
-                            </tr>
-                          ))
+                          studentTxns.map((t, idx) => {
+                            const isRev = (t.payment_status || t.status) === 'Reversed'
+                            return (
+                              <tr key={t.id || idx} className={`hover:bg-light-surface-container-low/30 ${isRev ? 'opacity-60' : ''}`}>
+                                <td className="px-3 py-2 font-mono whitespace-nowrap">
+                                  {String(t.payment_date || '').slice(0, 10) || '--'}
+                                </td>
+                                <td className="px-3 py-2 font-mono">
+                                  <div className="font-bold text-light-primary">{t.receipt_number || t.receipt_no || '--'}</div>
+                                  <div className="text-[10px] text-light-on-surface-variant">{t.txn_id || ''}</div>
+                                </td>
+                                <td className="px-3 py-2 font-mono">{t.installment_number || '--'}</td>
+                                <td className="px-3 py-2">{t.method || 'UPI'}</td>
+                                <td className="px-3 py-2 font-mono font-bold text-emerald-700 text-right">
+                                  ₹{formatCurrency(t.amount)}
+                                </td>
+                                <td className="px-3 py-2 text-center">
+                                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${isRev ? 'bg-rose-100 text-rose-800' : 'bg-emerald-100 text-emerald-800'}`}>
+                                    {t.payment_status || t.status || 'Success'}
+                                  </span>
+                                </td>
+                                <td className="px-3 py-2 text-light-on-surface-variant truncate max-w-[140px]">
+                                  {t.notes || '--'}
+                                </td>
+                                <td className="px-3 py-2 text-right whitespace-nowrap space-x-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => setReceiptTarget({ ...t, phone: collectTarget.phone || '' })}
+                                    className="inline-flex items-center gap-1 px-2 py-1 rounded border border-light-primary/30 text-light-primary hover:bg-light-primary/10 text-[11px] font-semibold cursor-pointer"
+                                  >
+                                    <span className="material-symbols-outlined text-[14px]">receipt_long</span>
+                                    <span>Receipt</span>
+                                  </button>
+                                  {!isRev && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleReversePayment(t)}
+                                      className="inline-flex items-center px-1.5 py-1 rounded border border-rose-200 text-rose-700 hover:bg-rose-50 text-[10px] font-semibold cursor-pointer"
+                                      title="Reverse / Refund Payment"
+                                    >
+                                      Reverse
+                                    </button>
+                                  )}
+                                </td>
+                              </tr>
+                            )
+                          })
                         )}
                       </tbody>
                     </table>
@@ -1047,6 +1319,81 @@ export function FeeBalanceScreen({ onNavigate }) {
                 </div>
 
                 <form onSubmit={handleConfirmCollect} className="p-5 flex flex-col gap-4">
+                  {/* Selected Installment Context */}
+                  {selectedInstallment && (
+                    <div className="p-3 rounded-lg bg-amber-50/70 border border-amber-200 text-xs flex flex-col gap-1">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-amber-900">
+                          Collecting Installment #{selectedInstallment.installment_number || 1}: {selectedInstallment.label}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedInstallment(null)}
+                          className="text-[11px] font-semibold text-amber-800 hover:underline"
+                        >
+                          Clear
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-3 gap-2 text-[11px] pt-1">
+                        <div>Total: <strong className="font-mono">₹{formatCurrency(selectedInstallment.amount)}</strong></div>
+                        <div>Paid: <strong className="font-mono text-emerald-700">₹{formatCurrency(selectedInstallment.paid_amount)}</strong></div>
+                        <div>Due: <strong className="font-mono text-rose-700">₹{formatCurrency(selectedInstallment.due_amount)}</strong></div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Collect All Installments Allocation Mode */}
+                  {collectAllMode && scheduleList.some((x) => (Number(x.due_amount) || 0) > 0) && (
+                    <div className="p-3 rounded-lg bg-sky-50/70 border border-sky-200 text-xs space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-sky-900">Collect All Installments</span>
+                        <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-sky-900 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={manualAllocationMode}
+                            onChange={(e) => setManualAllocationMode(e.target.checked)}
+                          />
+                          <span>Manual Allocation</span>
+                        </label>
+                      </div>
+                      {!manualAllocationMode ? (
+                        <p className="text-[11px] text-sky-800">
+                          Payment will be automatically allocated across unpaid installments in due-date order.
+                        </p>
+                      ) : (
+                        <div className="space-y-1.5">
+                          {scheduleList
+                            .filter((x) => (Number(x.due_amount) || 0) > 0)
+                            .map((inst) => (
+                              <div key={inst.id} className="flex items-center justify-between gap-2">
+                                <span className="text-[11px] truncate">
+                                  #{inst.installment_number} {inst.label} (Due ₹{formatCurrency(inst.due_amount)})
+                                </span>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  max={inst.due_amount}
+                                  step="any"
+                                  value={manualAllocations[inst.id] ?? ''}
+                                  onChange={(e) => {
+                                    const nextMap = { ...manualAllocations, [inst.id]: e.target.value }
+                                    setManualAllocations(nextMap)
+                                    const sum = Object.values(nextMap).reduce((s, v) => s + (Number(v) || 0), 0)
+                                    if (sum > 0) {
+                                      setCollectMode('custom')
+                                      setCollectAmount(sum)
+                                    }
+                                  }}
+                                  placeholder="0"
+                                  className="w-24 px-2 py-1 text-xs font-mono rounded border border-sky-300 bg-white text-right"
+                                />
+                              </div>
+                            ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   {/* Two Payment Options */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <button
@@ -2927,99 +3274,9 @@ export function FeeBalanceScreen({ onNavigate }) {
         </div>
       )}
       {/* ========================================================= */}
-      {/* MODAL 5: OFFICIAL PAYMENT RECEIPT (PRINT & PDF DOWNLOAD)   */}
+      {/* MODAL 5: OFFICIAL PAYMENT RECEIPT (PRINT, PDF, WHATSAPP)  */}
       {/* ========================================================= */}
-      {receiptTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-xs">
-          <div className="bg-white rounded-xl border border-slate-200 shadow-2xl max-w-lg w-full p-6 text-slate-900">
-            <div className="flex items-start justify-between border-b border-slate-200 pb-4 mb-4">
-              <div>
-                <h2 className="text-lg font-extrabold text-[#2B1B54]">Bixcel Institute of Technologies Pvt. Ltd.</h2>
-                <p className="text-xs text-slate-500">Official Fee Payment Receipt</p>
-              </div>
-              <div className="text-right font-mono text-xs">
-                <div className="font-bold text-[#2B1B54]">{receiptTarget.receipt_no || '--'}</div>
-                <div className="text-slate-500">{String(receiptTarget.payment_date || '').slice(0, 10) || '--'}</div>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-y-2.5 gap-x-4 text-xs mb-5 bg-slate-50 p-3.5 rounded-lg border border-slate-200">
-              <div>
-                <span className="text-slate-500 block text-[10px] uppercase font-semibold">Student Name</span>
-                <span className="font-bold text-slate-900">{receiptTarget.student_name || '--'}</span>
-              </div>
-              <div>
-                <span className="text-slate-500 block text-[10px] uppercase font-semibold">Student ID</span>
-                <span className="font-mono font-semibold text-slate-900">{receiptTarget.student_id || '--'}</span>
-              </div>
-              <div>
-                <span className="text-slate-500 block text-[10px] uppercase font-semibold">Payment Method</span>
-                <span className="font-semibold text-slate-900">{receiptTarget.method || 'UPI'}</span>
-              </div>
-              <div>
-                <span className="text-slate-500 block text-[10px] uppercase font-semibold">Transaction Ref</span>
-                <span className="font-mono text-slate-900">{receiptTarget.txn_id || '--'}</span>
-              </div>
-              <div className="col-span-2">
-                <span className="text-slate-500 block text-[10px] uppercase font-semibold">Notes</span>
-                <span className="text-slate-700">{receiptTarget.notes || 'Fee payment received'}</span>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between p-3.5 rounded-lg bg-emerald-50 border border-emerald-200 mb-5">
-              <span className="text-xs font-bold text-emerald-900 uppercase">Amount Paid</span>
-              <span className="font-mono text-xl font-extrabold text-emerald-700">
-                ₹{formatCurrency(receiptTarget.amount)}
-              </span>
-            </div>
-
-            <div className="flex flex-wrap justify-end gap-2 print:hidden">
-              <button
-                type="button"
-                onClick={() => setReceiptTarget(null)}
-                className="px-3.5 py-1.5 rounded border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-100 cursor-pointer"
-              >
-                Close
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  const { jsPDF } = await import('jspdf')
-                  const doc = new jsPDF({ unit: 'pt', format: 'a5' })
-                  doc.setFontSize(14)
-                  doc.text('Bixcel Institute of Technologies Pvt. Ltd.', 32, 42)
-                  doc.setFontSize(10)
-                  doc.text('Official Fee Payment Receipt', 32, 58)
-                  doc.line(32, 68, 388, 68)
-                  doc.text(`Receipt No: ${receiptTarget.receipt_no || '--'}`, 32, 90)
-                  doc.text(`Date: ${String(receiptTarget.payment_date || '').slice(0, 10) || '--'}`, 240, 90)
-                  doc.text(`Student: ${receiptTarget.student_name || '--'} (${receiptTarget.student_id || '--'})`, 32, 112)
-                  doc.text(`Method: ${receiptTarget.method || 'UPI'}`, 32, 132)
-                  doc.text(`Ref: ${receiptTarget.txn_id || '--'}`, 240, 132)
-                  doc.text(`Notes: ${receiptTarget.notes || 'Fee payment received'}`, 32, 152)
-                  doc.setFontSize(13)
-                  doc.text(`Amount Paid: INR ${formatCurrency(receiptTarget.amount)}`, 32, 186)
-                  doc.setFontSize(9)
-                  doc.text('Authorized Signatory — Bixcel Finance Office', 32, 235)
-                  doc.save(`Receipt-${receiptTarget.receipt_no || 'payment'}.pdf`)
-                }}
-                className="px-3.5 py-1.5 rounded border border-[#2B1B54] text-[#2B1B54] text-xs font-semibold hover:bg-slate-50 inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <span className="material-symbols-outlined text-[15px]">download</span>
-                <span>Download PDF</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => window.print()}
-                className="px-3.5 py-1.5 rounded bg-[#2B1B54] text-white text-xs font-semibold hover:bg-[#3d2777] inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <span className="material-symbols-outlined text-[15px]">print</span>
-                <span>Print Receipt</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <FeeReceiptModal receipt={receiptTarget} onClose={() => setReceiptTarget(null)} />
     </div>
   )
 }

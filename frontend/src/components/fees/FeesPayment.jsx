@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react'
 import { apiService } from '../../services/api'
+import FeeReceiptModal from './FeeReceiptModal'
 
 const DEFAULT_LEDGERS = []
 
@@ -194,6 +195,10 @@ export function FeesPayment({ onNavigate }) {
 
     const totalAmt = Math.max(0, Number(editableTotalFee) || 0)
     const dueBefore = Math.max(0, totalAmt - (Number(targetStudent.paid_amount) || 0))
+    if (amount > dueBefore + 0.01) {
+      alert(`Payment amount (₹${amount.toLocaleString()}) cannot exceed the outstanding student balance (₹${dueBefore.toLocaleString()}).`)
+      return
+    }
     const remainingAfter = Math.max(0, dueBefore - amount)
     const hasExistingSchedule = Array.isArray(targetStudent.fee_schedule) && targetStudent.fee_schedule.length > 0
     const schedulePayload =
@@ -210,8 +215,9 @@ export function FeesPayment({ onNavigate }) {
         payment_date: paymentDate,
         transaction_ref: transactionRef.trim(),
         notes: paymentNotes,
+        idempotency_key: `${collectingStudentId}-${Date.now()}-${amount}`,
         ...(schedulePayload ? { fee_schedule: schedulePayload, due_date: schedulePayload[0]?.due_date || targetStudent.due_date } : {}),
-      }).catch(() => null)
+      })
 
       let receiptObj = null
       if (res && res.data && res.data.transaction) {
@@ -221,46 +227,8 @@ export function FeesPayment({ onNavigate }) {
         setTransactions((prev) => [res.data.transaction, ...prev])
         receiptObj = {
           ...res.data.transaction,
-          total_fee: res.data.ledger?.total_fee ?? totalAmt,
-          prev_paid: targetStudent.paid_amount,
-          balance: res.data.ledger.balance_due,
-          advance: res.data.ledger?.advance_amount ?? Math.max(0, (Number(targetStudent.paid_amount) || 0) + amount - totalAmt),
-          fee_schedule: res.data.ledger?.fee_schedule,
+          phone: targetStudent.phone || '',
         }
-      } else {
-        // Local simulation
-        const newPaid = targetStudent.paid_amount + amount
-        const newBalance = Math.max(0, targetStudent.total_fee - newPaid)
-        const updatedLedger = {
-          ...targetStudent,
-          paid_amount: newPaid,
-          balance_due: newBalance,
-          status: newBalance <= 0 ? 'Paid' : 'Partial Payment',
-        }
-        setLedgers((prev) =>
-          prev.map((l) => (l.student_id === collectingStudentId ? updatedLedger : l))
-        )
-
-        const receiptNo = `RCP-2026-0${450 + transactions.length}`
-        const txnId = `TXN-2026-${Math.floor(8850 + Math.random() * 1000)}`
-        const newTxn = {
-          id: Date.now(),
-          txn_id: txnId,
-          receipt_no: receiptNo,
-          student_id: targetStudent.student_id,
-          student_name: targetStudent.student_name,
-          course: targetStudent.course,
-          batch: targetStudent.batch,
-          payment_date: new Date().toISOString().replace('T', ' ').substring(0, 16),
-          method: paymentMethod,
-          amount,
-          status: 'Success',
-          total_fee: targetStudent.total_fee,
-          prev_paid: targetStudent.paid_amount,
-          balance: newBalance,
-        }
-        setTransactions((prev) => [newTxn, ...prev])
-        receiptObj = newTxn
       }
 
       setShowCollectModal(false)
@@ -1474,8 +1442,9 @@ export function FeesPayment({ onNavigate }) {
         )
       })()}
 
-      {/* DIGITAL PAYMENT RECEIPT MODAL (From UI reference/payment_receipt) */}
-      {viewingReceipt && (
+      {/* DIGITAL PAYMENT RECEIPT MODAL (A4 PDF, Print & WhatsApp Share) */}
+      <FeeReceiptModal receipt={viewingReceipt} onClose={() => setViewingReceipt(null)} />
+      {false && viewingReceipt && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-fadeIn">
           <div className="bg-light-surface-container-lowest dark:bg-dark-surface-bright rounded-lg border border-light-outline-variant dark:border-dark-outline-variant shadow-xl max-w-2xl w-full overflow-hidden">
             {/* Header */}

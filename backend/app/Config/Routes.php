@@ -31,6 +31,7 @@ $defineApiRoutes = static function ($routes) {
     $routes->post('fees/commitment', 'Api\FeeController::saveCommitment');
     $routes->post('fees/schedule', 'Api\FeeController::saveSchedule');
     $routes->post('fees/collect', 'Api\FeeController::collect');
+    $routes->post('fees/reverse', 'Api\FeeController::reverse');
     $routes->get('fees/receipt/(:segment)', 'Api\FeeController::receipt/$1');
     $routes->resource('fees', ['controller' => 'Api\FeeController']);
     $routes->resource('assignments', ['controller' => 'Api\AssignmentController']);
