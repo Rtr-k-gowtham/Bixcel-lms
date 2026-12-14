@@ -15,6 +15,10 @@ export function FeesPayment({ onNavigate }) {
   const [batchFilter, setBatchFilter] = useState('all')
   const [statusFilter, setStatusFilter] = useState('all')
   const [methodFilter, setMethodFilter] = useState('all')
+  const [selectedMonth, setSelectedMonth] = useState(() => {
+    const now = new Date()
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+  })
 
   // Collect Payment & Flexible Scheduler Modal State
   const [showCollectModal, setShowCollectModal] = useState(false)
@@ -270,6 +274,18 @@ export function FeesPayment({ onNavigate }) {
   // Current selected student details in modal
   const selectedStudent = ledgers.find((l) => l.student_id === collectingStudentId) || ledgers[0]
 
+  const todayStr = new Date().toISOString().slice(0, 10)
+  const monthDateRange = (() => {
+    if (!selectedMonth) return { first: '', last: '', label: 'All Months' }
+    const [yr, mo] = selectedMonth.split('-').map(Number)
+    if (!yr || !mo) return { first: '', last: '', label: 'All Months' }
+    const first = `${yr}-${String(mo).padStart(2, '0')}-01`
+    const lastDay = new Date(yr, mo, 0).getDate()
+    const last = `${yr}-${String(mo).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`
+    const label = new Date(yr, mo - 1, 1).toLocaleString('en-US', { month: 'short', year: 'numeric' })
+    return { first, last, label }
+  })()
+
   // Filtered Ledgers
   const filteredLedgers = ledgers.filter((l) => {
     const q = search.toLowerCase()
@@ -282,28 +298,82 @@ export function FeesPayment({ onNavigate }) {
     const matchesBatch = batchFilter === 'all' || l.batch === batchFilter
     const matchesStatus = statusFilter === 'all' || l.status === statusFilter
     const matchesMethod = methodFilter === 'all' || l.method === methodFilter
-    return matchesQuery && matchesCourse && matchesBatch && matchesStatus && matchesMethod
+    const matchesMonth =
+      !selectedMonth ||
+      (l.due_date || '').startsWith(selectedMonth) ||
+      (Array.isArray(l.fee_schedule) && l.fee_schedule.some((inst) => (inst.due_date || '').startsWith(selectedMonth)))
+    return matchesQuery && matchesCourse && matchesBatch && matchesStatus && matchesMethod && matchesMonth
   })
 
   // Filtered Transactions
   const filteredTransactions = transactions.filter((t) => {
     const q = search.toLowerCase()
-    return (
+    const matchesQuery =
       t.student_name?.toLowerCase().includes(q) ||
       t.txn_id?.toLowerCase().includes(q) ||
       t.receipt_no?.toLowerCase().includes(q) ||
       t.course?.toLowerCase().includes(q)
-    )
+    const matchesMonth = !selectedMonth || (t.payment_date || '').startsWith(selectedMonth)
+    return matchesQuery && matchesMonth
   })
 
-  // Calculated totals
-  const totalFees = ledgers.reduce((acc, curr) => acc + curr.total_fee, 0)
-  const totalCollected = ledgers.reduce((acc, curr) => acc + curr.paid_amount, 0)
-  const totalPending = ledgers.reduce((acc, curr) => acc + curr.balance_due, 0)
-  const totalOverdue = ledgers
-    .filter((l) => l.status === 'Overdue')
-    .reduce((acc, curr) => acc + curr.balance_due, 0)
-  const collectionPercentage = totalFees > 0 ? Math.round((totalCollected / totalFees) * 100) : 74
+  // Calculated totals & Month-based Dues breakdown
+  const totalFees = ledgers.reduce((acc, curr) => acc + (Number(curr.total_fee) || 0), 0)
+  const totalCollected = ledgers.reduce((acc, curr) => acc + (Number(curr.paid_amount) || 0), 0)
+  const totalPending = ledgers.reduce((acc, curr) => acc + (Number(curr.balance_due) || 0), 0)
+  const collectionPercentage = totalFees > 0 ? Math.round((totalCollected / totalFees) * 100) : 0
+
+  const monthDuesStats = (() => {
+    let dueTodayAmt = 0
+    let dueTodayCount = 0
+    let overdueAmt = 0
+    let overdueCount = 0
+    let upcomingAmt = 0
+    let upcomingCount = 0
+    let rangeOutstanding = 0
+
+    ledgers.forEach((l) => {
+      const bal = Number(l.balance_due) || 0
+      if (bal <= 0) return
+
+      const items =
+        Array.isArray(l.fee_schedule) && l.fee_schedule.length > 0
+          ? l.fee_schedule.map((inst) => {
+              const amt = Number(inst.amount) || 0
+              const paid = Number(inst.paid_amount) || (inst.status === 'Paid' ? amt : 0)
+              const due = inst.due_amount !== undefined ? Number(inst.due_amount) : Math.max(0, amt - paid)
+              return { dueDate: (inst.due_date || l.due_date || todayStr).slice(0, 10), due, isCleared: inst.status === 'Paid' || due <= 0 }
+            })
+          : [{ dueDate: (l.due_date || todayStr).slice(0, 10), due: bal, isCleared: false }]
+
+      items.forEach((item) => {
+        if (item.isCleared || item.due <= 0) return
+        if (selectedMonth && !item.dueDate.startsWith(selectedMonth)) return
+
+        rangeOutstanding += item.due
+        if (item.dueDate === todayStr) {
+          dueTodayAmt += item.due
+          dueTodayCount++
+        } else if (item.dueDate < todayStr) {
+          overdueAmt += item.due
+          overdueCount++
+        } else {
+          upcomingAmt += item.due
+          upcomingCount++
+        }
+      })
+    })
+
+    return {
+      dueTodayAmt,
+      dueTodayCount,
+      overdueAmt,
+      overdueCount,
+      upcomingAmt,
+      upcomingCount,
+      rangeOutstanding,
+    }
+  })()
 
   const getStatusBadge = (status) => {
     switch (status) {
@@ -397,91 +467,144 @@ export function FeesPayment({ onNavigate }) {
         </div>
       )}
 
-      {/* 5 Payment Overview Cards (From UI reference/payment_collection) */}
+      {/* Month-Based Filter Bar */}
+      <section className="flex flex-wrap items-center justify-between gap-2.5 p-2.5 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-bright border border-light-outline-variant dark:border-dark-outline-variant shadow-xs">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <span className="inline-flex items-center gap-1 text-xs font-bold text-light-on-surface dark:text-dark-on-surface">
+            <span className="material-symbols-outlined text-[16px] text-light-primary">calendar_month</span>
+            <span>Month Filter:</span>
+          </span>
+          <input
+            type="month"
+            value={selectedMonth}
+            onChange={(e) => setSelectedMonth(e.target.value)}
+            className="px-2.5 py-1 text-xs rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:ring-1 focus:ring-light-primary"
+          />
+          {selectedMonth && (
+            <span className="text-[11px] font-mono text-light-on-surface-variant">
+              {monthDateRange.first} → {monthDateRange.last}
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              const now = new Date()
+              setSelectedMonth(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`)
+            }}
+            className="px-2.5 py-1 rounded text-xs font-semibold bg-light-primary/10 text-light-primary hover:bg-light-primary/20 transition-colors"
+          >
+            Current Month
+          </button>
+          {selectedMonth && (
+            <button
+              type="button"
+              onClick={() => setSelectedMonth('')}
+              className="px-2.5 py-1 rounded text-xs font-semibold border border-light-outline-variant text-light-on-surface-variant hover:bg-light-surface-container-low transition-colors"
+            >
+              All Months
+            </button>
+          )}
+        </div>
+      </section>
+
+      {/* 5 Month-Based Dues & Recovery KPI Cards */}
       <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5" aria-label="Payment Overview">
         <article className="bg-light-surface-container-lowest dark:bg-dark-surface-bright border border-light-outline-variant dark:border-dark-outline-variant rounded p-2.5 shadow-xs flex flex-col justify-between gap-1.5">
           <div className="flex items-center justify-between gap-1.5">
-            <span className="font-label text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant font-medium">
-              Total Fees
+            <span className="font-label text-[11px] text-blue-700 dark:text-blue-300 font-bold uppercase tracking-wider">
+              Today&apos;s Collection
             </span>
-            <span className="w-6 h-6 rounded bg-light-primary-tint dark:bg-dark-primary-tint text-light-primary dark:text-dark-primary flex items-center justify-center shrink-0">
-              <span className="material-symbols-outlined text-[15px]">account_balance</span>
+            <span className="w-6 h-6 rounded bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 flex items-center justify-center shrink-0">
+              <span className="material-symbols-outlined text-[15px]">today</span>
             </span>
           </div>
-          <span className="font-headline text-[17px] font-bold text-light-on-surface dark:text-dark-on-surface tabular-nums">
-            ₹{totalFees.toLocaleString()}
-          </span>
-          <span className="font-label text-[10px] text-light-on-surface-variant">
-            FY 2026–27 billable
-          </span>
+          <div className="flex items-baseline justify-between gap-1">
+            <span className="font-headline text-[17px] font-bold text-blue-700 dark:text-blue-300 tabular-nums">
+              ₹{monthDuesStats.dueTodayAmt.toLocaleString()}
+            </span>
+            <span className="font-label text-[10px] px-1.5 py-0.2 rounded font-bold bg-blue-100 text-blue-800">
+              {monthDuesStats.dueTodayCount} Due Today
+            </span>
+          </div>
+        </article>
+
+        <article className="bg-light-surface-container-lowest dark:bg-dark-surface-bright border border-light-outline-variant dark:border-dark-outline-variant rounded p-2.5 shadow-xs flex flex-col justify-between gap-1.5">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="font-label text-[11px] text-rose-700 dark:text-rose-400 font-bold uppercase tracking-wider">
+              Overdue Dues
+            </span>
+            <span className="w-6 h-6 rounded bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-400 flex items-center justify-center shrink-0">
+              <span className="material-symbols-outlined text-[15px]">warning</span>
+            </span>
+          </div>
+          <div className="flex items-baseline justify-between gap-1">
+            <span className="font-headline text-[17px] font-bold text-rose-600 dark:text-rose-400 tabular-nums">
+              ₹{monthDuesStats.overdueAmt.toLocaleString()}
+            </span>
+            <span className="font-label text-[10px] px-1.5 py-0.2 rounded font-bold bg-rose-100 text-rose-800">
+              {monthDuesStats.overdueCount} Overdue
+            </span>
+          </div>
+        </article>
+
+        <article className="bg-light-surface-container-lowest dark:bg-dark-surface-bright border border-light-outline-variant dark:border-dark-outline-variant rounded p-2.5 shadow-xs flex flex-col justify-between gap-1.5">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="font-label text-[11px] text-emerald-700 dark:text-emerald-300 font-bold uppercase tracking-wider">
+              Upcoming Dues
+            </span>
+            <span className="w-6 h-6 rounded bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
+              <span className="material-symbols-outlined text-[15px]">schedule</span>
+            </span>
+          </div>
+          <div className="flex items-baseline justify-between gap-1">
+            <span className="font-headline text-[17px] font-bold text-emerald-700 dark:text-emerald-300 tabular-nums">
+              ₹{monthDuesStats.upcomingAmt.toLocaleString()}
+            </span>
+            <span className="font-label text-[10px] px-1.5 py-0.2 rounded font-bold bg-emerald-100 text-emerald-800">
+              {monthDuesStats.upcomingCount} Scheduled
+            </span>
+          </div>
         </article>
 
         <article className="bg-light-surface-container-lowest dark:bg-dark-surface-bright border border-light-outline-variant dark:border-dark-outline-variant rounded p-2.5 shadow-xs flex flex-col justify-between gap-1.5">
           <div className="flex items-center justify-between gap-1.5">
             <span className="font-label text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant font-medium">
-              Collected Amount
+              {selectedMonth ? `Outstanding (${monthDateRange.label})` : 'Total Outstanding'}
             </span>
-            <span className="w-6 h-6 rounded bg-success-container text-on-success-container flex items-center justify-center shrink-0">
-              <span className="material-symbols-outlined text-[15px]">check_circle</span>
+            <span className="w-6 h-6 rounded bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+              <span className="material-symbols-outlined text-[15px]">pending_actions</span>
             </span>
           </div>
-          <span className="font-headline text-[17px] font-bold text-success tabular-nums">
-            ₹{totalCollected.toLocaleString()}
-          </span>
-          <span className="font-label text-label-xs text-on-success-container font-semibold">
-            {collectionPercentage}% collected
-          </span>
+          <div className="flex items-baseline justify-between gap-1">
+            <span className="font-headline text-[17px] font-bold text-light-on-surface dark:text-dark-on-surface tabular-nums">
+              ₹{(selectedMonth ? monthDuesStats.rangeOutstanding : totalPending).toLocaleString()}
+            </span>
+            <span className="font-label text-[10px] text-light-outline">
+              All-Time: ₹{totalPending.toLocaleString()}
+            </span>
+          </div>
         </article>
 
-        <article className="bg-light-surface-container-lowest dark:bg-dark-surface-bright border border-light-outline-variant dark:border-dark-outline-variant rounded-md shadow-sm p-3.5 flex flex-col justify-between gap-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              Pending Amount
+        <article className="bg-light-surface-container-lowest dark:bg-dark-surface-bright border border-light-outline-variant dark:border-dark-outline-variant rounded p-2.5 shadow-xs flex flex-col justify-between gap-1.5 col-span-2 sm:col-span-1">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="font-label text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant font-medium">
+              Recovery Efficiency
             </span>
-            <span className="w-7 h-7 rounded bg-pending-container text-on-pending-container flex items-center justify-center shrink-0">
-              <span className="material-symbols-outlined text-[16px]">schedule</span>
-            </span>
-          </div>
-          <span className="font-headline text-headline-md font-bold text-light-on-surface dark:text-dark-on-surface tabular-nums">
-            ₹{totalPending.toLocaleString()}
-          </span>
-          <span className="font-label text-label-xs text-on-pending-container font-semibold">
-            Due this month
-          </span>
-        </article>
-
-        <article className="bg-light-surface-container-lowest dark:bg-dark-surface-bright border border-light-outline-variant dark:border-dark-outline-variant rounded-md shadow-sm p-3.5 flex flex-col justify-between gap-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              Overdue Amount
-            </span>
-            <span className="w-7 h-7 rounded bg-overdue-container text-on-overdue-container flex items-center justify-center shrink-0">
-              <span className="material-symbols-outlined text-[16px]">warning</span>
+            <span className="w-6 h-6 rounded bg-purple-50 dark:bg-purple-950/40 text-purple-600 dark:text-purple-400 flex items-center justify-center shrink-0">
+              <span className="material-symbols-outlined text-[15px]">trending_up</span>
             </span>
           </div>
-          <span className="font-headline text-headline-md font-bold text-overdue tabular-nums">
-            ₹{totalOverdue.toLocaleString()}
-          </span>
-          <span className="font-label text-label-xs text-on-overdue-container font-semibold">
-            Needs follow-up
-          </span>
-        </article>
-
-        <article className="bg-light-surface-container-lowest dark:bg-dark-surface-bright border border-light-outline-variant dark:border-dark-outline-variant rounded-md shadow-sm p-3.5 flex flex-col justify-between gap-2.5 col-span-2 sm:col-span-1">
-          <div className="flex items-center justify-between gap-2">
-            <span className="font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              Total Transactions
+          <div className="flex items-baseline justify-between gap-1">
+            <span className="font-headline text-[17px] font-bold text-purple-600 dark:text-purple-400 tabular-nums">
+              {collectionPercentage}%
             </span>
-            <span className="w-7 h-7 rounded bg-light-secondary-container text-light-on-secondary-container flex items-center justify-center shrink-0">
-              <span className="material-symbols-outlined text-[16px]">receipt_long</span>
+            <span className="font-label text-[10px] text-light-outline">
+              Paid: ₹{totalCollected.toLocaleString()}
             </span>
           </div>
-          <span className="font-headline text-headline-md font-bold text-light-on-surface dark:text-dark-on-surface tabular-nums">
-            {450 + transactions.length}
-          </span>
-          <span className="font-label text-label-xs text-light-on-surface-variant">
-            Verified receipts
-          </span>
         </article>
       </section>
 

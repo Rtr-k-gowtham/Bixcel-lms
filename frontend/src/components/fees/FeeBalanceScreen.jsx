@@ -44,6 +44,26 @@ export function FeeBalanceScreen({ onNavigate }) {
   const [statusTab, setStatusTab] = useState('all') // 'all' | 'overdue' | 'partial' | 'promised' | 'cleared'
   const [fromDate, setFromDate] = useState(() => getCurrentMonthRange().first)
   const [toDate, setToDate] = useState(() => getCurrentMonthRange().last)
+  const [selectedMonth, setSelectedMonth] = useState(() => {
+    const now = new Date()
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+  })
+
+  const handleMonthChange = (monthStr) => {
+    setSelectedMonth(monthStr)
+    if (!monthStr) {
+      setFromDate('')
+      setToDate('')
+      return
+    }
+    const [yr, mo] = monthStr.split('-').map(Number)
+    if (!yr || !mo) return
+    const first = `${yr}-${String(mo).padStart(2, '0')}-01`
+    const lastDay = new Date(yr, mo, 0).getDate()
+    const last = `${yr}-${String(mo).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`
+    setFromDate(first)
+    setToDate(last)
+  }
 
   // View Mode: 'tasks' (Task Queue) | 'calendar' (Calendar View) | 'ledger' (Full Table Ledger)
   const [viewMode, setViewMode] = useState('tasks')
@@ -242,6 +262,63 @@ export function FeeBalanceScreen({ onNavigate }) {
             commitment: l.commitment || null,
             rawLedger: l,
           })
+        })
+      } else {
+        // Fallback when no custom fee_schedule exists on ledger
+        const dueDate = l.due_date || todayDateStr
+        const totalAmt = Number(l.total_amount) || 0
+        const paidAmt = Number(l.paid_amount) || 0
+        const balDue = Number(l.balance_due) || 0
+        const isCleared = balDue <= 0
+        const isPartial = !isCleared && paidAmt > 0
+
+        let category = 'upcoming'
+        const dDue = new Date(dueDate + (dueDate.includes('T') ? '' : 'T00:00:00'))
+        const dToday = new Date(todayDateStr + 'T00:00:00')
+        const diffDays = isNaN(dDue.getTime()) ? 0 : Math.round((dToday.getTime() - dDue.getTime()) / (1000 * 3600 * 24))
+
+        if (isCleared) {
+          category = 'cleared'
+        } else if (dueDate === todayDateStr) {
+          category = 'today'
+        } else if (diffDays > 0) {
+          category = 'overdue'
+        } else {
+          category = 'upcoming'
+        }
+
+        tasks.push({
+          id: `${l.id || 0}-ledger-due`,
+          ledgerId: l.id,
+          student_id: l.student_id || 'STU',
+          student_name: l.student_name || 'Student',
+          track: l.track || 'Track',
+          batch_code: l.batch_code || 'Cohort',
+          guardian_name: l.guardian_name || (l.student_name ? `${l.student_name} Guardian` : 'Guardian'),
+          guardian_relation: l.guardian_relation || 'Parent',
+          guardian_phone: l.guardian_phone || '',
+          guardian_email: l.guardian_email || '',
+          installment_no: 1,
+          title: 'Balance Due',
+          due_date: dueDate,
+          amount: isCleared ? totalAmt : balDue,
+          total_amount: totalAmt,
+          paid_amount: paidAmt,
+          is_partial: isPartial,
+          category: category,
+          days_overdue: Math.max(0, diffDays),
+          days_until: Math.max(0, -diffDays),
+          status: isPartial
+            ? 'Partial'
+            : isCleared
+            ? 'Paid'
+            : category === 'today'
+            ? 'Due Today'
+            : category === 'overdue'
+            ? 'Overdue'
+            : 'Scheduled',
+          commitment: l.commitment || null,
+          rawLedger: l,
         })
       }
     })
@@ -1204,11 +1281,23 @@ export function FeeBalanceScreen({ onNavigate }) {
             <span>Dues Period:</span>
           </span>
           <label className="inline-flex items-center gap-1.5 text-xs">
+            <span className="text-light-on-surface-variant font-medium">Month</span>
+            <input
+              type="month"
+              value={selectedMonth}
+              onChange={(e) => handleMonthChange(e.target.value)}
+              className="px-2 py-1 text-xs rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:ring-1 focus:ring-light-primary"
+            />
+          </label>
+          <label className="inline-flex items-center gap-1.5 text-xs">
             <span className="text-light-on-surface-variant font-medium">From</span>
             <input
               type="date"
               value={fromDate}
-              onChange={(e) => setFromDate(e.target.value)}
+              onChange={(e) => {
+                setSelectedMonth('')
+                setFromDate(e.target.value)
+              }}
               className="px-2 py-1 text-xs rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:ring-1 focus:ring-light-primary"
             />
           </label>
@@ -1217,7 +1306,10 @@ export function FeeBalanceScreen({ onNavigate }) {
             <input
               type="date"
               value={toDate}
-              onChange={(e) => setToDate(e.target.value)}
+              onChange={(e) => {
+                setSelectedMonth('')
+                setToDate(e.target.value)
+              }}
               className="px-2 py-1 text-xs rounded border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface focus:outline-none focus:ring-1 focus:ring-light-primary"
             />
           </label>
@@ -1227,9 +1319,8 @@ export function FeeBalanceScreen({ onNavigate }) {
           <button
             type="button"
             onClick={() => {
-              const range = getCurrentMonthRange()
-              setFromDate(range.first)
-              setToDate(range.last)
+              const now = new Date()
+              handleMonthChange(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`)
             }}
             className="px-2.5 py-1 rounded text-xs font-semibold bg-light-primary/10 text-light-primary hover:bg-light-primary/20 transition-colors"
           >
@@ -1239,6 +1330,7 @@ export function FeeBalanceScreen({ onNavigate }) {
             <button
               type="button"
               onClick={() => {
+                setSelectedMonth('')
                 setFromDate('')
                 setToDate('')
               }}
