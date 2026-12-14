@@ -427,7 +427,15 @@ class FeeController extends BaseApiController
         }
 
         $ledgers = [];
+        $seenStudents = [];
         foreach ($invoices as $inv) {
+            $sCode = (string) ($inv['student_code'] ?? '');
+            if ($sCode !== '' && isset($seenStudents[$sCode])) {
+                continue;
+            }
+            if ($sCode !== '') {
+                $seenStudents[$sCode] = true;
+            }
             $accountId = $this->ensureAccountSynced($db, $inv);
             $snap = $this->recalculateAccount($db, $accountId);
             $sCode = $inv['student_code'];
@@ -947,7 +955,15 @@ class FeeController extends BaseApiController
             'days_60_plus' => ['label' => '60+ Days Critical', 'amount' => 0, 'count' => 0],
         ];
 
+        $seenBalanceStudents = [];
         foreach ($invoices as $inv) {
+            $sCode = (string) ($inv['student_code'] ?? '');
+            if ($sCode !== '' && isset($seenBalanceStudents[$sCode])) {
+                continue;
+            }
+            if ($sCode !== '') {
+                $seenBalanceStudents[$sCode] = true;
+            }
             $accountId = $this->ensureAccountSynced($db, $inv);
             $snap = $this->recalculateAccount($db, $accountId);
             $sCode = $inv['student_code'];
