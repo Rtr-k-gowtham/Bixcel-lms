@@ -72,16 +72,30 @@ class FeeController extends BaseApiController
             ];
         }
 
+        $invById = [];
+        $invByStudentId = [];
+        foreach ($invoices as $inv) {
+            $invById[(int) $inv['id']] = $inv;
+            if (!empty($inv['student_id'])) {
+                $invByStudentId[(int) $inv['student_id']] = $inv;
+            }
+        }
+
         $transactions = [];
         foreach ($payments as $p) {
+            $matchedInv = $invById[(int) ($p['invoice_id'] ?? 0)]
+                ?? $invByStudentId[(int) ($p['student_id'] ?? 0)]
+                ?? null;
+            $sCode = $matchedInv['student_code']
+                ?? ('STU-2026-' . str_pad((string) ($p['student_id'] ?? 1), 3, '0', STR_PAD_LEFT));
             $transactions[] = [
                 'id' => (int) $p['id'],
                 'txn_id' => $p['transaction_ref'] ?? ('TXN-2026-' . (8800 + (int) $p['id'])),
                 'receipt_no' => $p['receipt_no'],
-                'student_id' => 'STU-2026-' . str_pad((string) ($p['student_id'] ?? 1), 3, '0', STR_PAD_LEFT),
-                'student_name' => $p['student_name'] ?? 'Student',
-                'course' => 'Enrolled Curriculum Track',
-                'batch' => 'BIX-2026-A',
+                'student_id' => $sCode,
+                'student_name' => $p['student_name'] ?? ($matchedInv['student_name'] ?? 'Student'),
+                'course' => $matchedInv['course_name'] ?? 'Enrolled Curriculum Track',
+                'batch' => $matchedInv['batch_code'] ?? 'BIX-2026-A',
                 'payment_date' => $p['payment_date'] ?? date('Y-m-d H:i:s'),
                 'method' => $p['payment_method'] ?? 'Bank Transfer',
                 'amount' => (float) $p['amount'],

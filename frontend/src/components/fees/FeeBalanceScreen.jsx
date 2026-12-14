@@ -85,6 +85,7 @@ export function FeeBalanceScreen({ onNavigate }) {
   const [remindTarget, setRemindTarget] = useState(null)
   const [commitmentTarget, setCommitmentTarget] = useState(null)
   const [demandNoticeTarget, setDemandNoticeTarget] = useState(null)
+  const [receiptTarget, setReceiptTarget] = useState(null)
 
   // Collect Modal Form State (Student Fees Profile)
   const [collectMode, setCollectMode] = useState('due') // 'due' | 'custom'
@@ -583,11 +584,9 @@ export function FeeBalanceScreen({ onNavigate }) {
       setCollectAmount(newBal > 0 ? newBal : 0)
       setCollectRef('')
 
-      if (res?.data?.transaction) {
-        setTransactions((prev) => [res.data.transaction, ...prev])
-      } else {
-        setTransactions((prev) => [
-          {
+      const createdTxn = res?.data?.transaction
+        ? res.data.transaction
+        : {
             id: Date.now(),
             txn_id: collectRef.trim() || `TXN-${Date.now().toString().slice(-4)}`,
             receipt_no: `RCP-${Date.now().toString().slice(-4)}`,
@@ -600,10 +599,13 @@ export function FeeBalanceScreen({ onNavigate }) {
             amount: amt,
             status: 'Success',
             notes: collectNotes,
-          },
-          ...prev,
-        ])
-      }
+          }
+      setTransactions((prev) => [createdTxn, ...prev])
+      setReceiptTarget({
+        ...createdTxn,
+        total_fee: updatedItem.total_amount,
+        balance: updatedItem.balance_due,
+      })
 
       showToast(`Payment of ₹${formatCurrency(amt)} recorded in ledger for ${collectTarget.student_name}.`)
     } catch {
@@ -982,12 +984,13 @@ export function FeeBalanceScreen({ onNavigate }) {
                           <th className="px-3 py-2">Method</th>
                           <th className="px-3 py-2 text-right">Amount</th>
                           <th className="px-3.5 py-2">Notes</th>
+                          <th className="px-3.5 py-2 text-right">Receipt</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-light-outline-variant/60">
                         {studentTxns.length === 0 ? (
                           <tr>
-                            <td colSpan={5} className="px-4 py-6 text-center text-light-on-surface-variant">
+                            <td colSpan={6} className="px-4 py-6 text-center text-light-on-surface-variant">
                               No payment receipts recorded yet for this student.
                             </td>
                           </tr>
@@ -1005,8 +1008,24 @@ export function FeeBalanceScreen({ onNavigate }) {
                               <td className="px-3 py-2 font-mono font-bold text-emerald-700 text-right">
                                 ₹{formatCurrency(t.amount)}
                               </td>
-                              <td className="px-3.5 py-2 text-light-on-surface-variant truncate max-w-[180px]">
+                              <td className="px-3.5 py-2 text-light-on-surface-variant truncate max-w-[160px]">
                                 {t.notes || '--'}
+                              </td>
+                              <td className="px-3.5 py-2 text-right whitespace-nowrap">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setReceiptTarget({
+                                      ...t,
+                                      total_fee: collectTarget.total_amount,
+                                      balance: collectTarget.balance_due,
+                                    })
+                                  }
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded border border-light-primary/30 text-light-primary hover:bg-light-primary/10 text-[11px] font-semibold cursor-pointer"
+                                >
+                                  <span className="material-symbols-outlined text-[14px]">receipt_long</span>
+                                  <span>Print / PDF</span>
+                                </button>
                               </td>
                             </tr>
                           ))
@@ -1141,17 +1160,13 @@ export function FeeBalanceScreen({ onNavigate }) {
                       type="number"
                       required
                       min="1"
-                      readOnly={collectMode === 'due' && dueNow > 0}
+                      step="any"
                       value={collectAmount}
                       onChange={(e) => {
                         setCollectMode('custom')
                         setCollectAmount(e.target.value)
                       }}
-                      className={`w-full px-3 py-2 rounded-lg font-mono text-base font-bold border border-light-outline-variant text-light-on-surface focus:outline-none focus:ring-1 focus:ring-light-primary ${
-                        collectMode === 'due' && dueNow > 0
-                          ? 'bg-light-surface-container-low/70'
-                          : 'bg-white dark:bg-dark-surface-container'
-                      }`}
+                      className="w-full px-3 py-2 rounded-lg font-mono text-base font-bold border border-light-outline-variant text-light-on-surface bg-white dark:bg-dark-surface-container focus:outline-none focus:ring-1 focus:ring-light-primary"
                     />
                   </div>
 
@@ -2906,6 +2921,100 @@ export function FeeBalanceScreen({ onNavigate }) {
               >
                 <span className="material-symbols-outlined text-[16px]">print</span>
                 <span>Print Notice</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* ========================================================= */}
+      {/* MODAL 5: OFFICIAL PAYMENT RECEIPT (PRINT & PDF DOWNLOAD)   */}
+      {/* ========================================================= */}
+      {receiptTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-xs">
+          <div className="bg-white rounded-xl border border-slate-200 shadow-2xl max-w-lg w-full p-6 text-slate-900">
+            <div className="flex items-start justify-between border-b border-slate-200 pb-4 mb-4">
+              <div>
+                <h2 className="text-lg font-extrabold text-[#2B1B54]">Bixcel Institute of Technologies Pvt. Ltd.</h2>
+                <p className="text-xs text-slate-500">Official Fee Payment Receipt</p>
+              </div>
+              <div className="text-right font-mono text-xs">
+                <div className="font-bold text-[#2B1B54]">{receiptTarget.receipt_no || '--'}</div>
+                <div className="text-slate-500">{String(receiptTarget.payment_date || '').slice(0, 10) || '--'}</div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-y-2.5 gap-x-4 text-xs mb-5 bg-slate-50 p-3.5 rounded-lg border border-slate-200">
+              <div>
+                <span className="text-slate-500 block text-[10px] uppercase font-semibold">Student Name</span>
+                <span className="font-bold text-slate-900">{receiptTarget.student_name || '--'}</span>
+              </div>
+              <div>
+                <span className="text-slate-500 block text-[10px] uppercase font-semibold">Student ID</span>
+                <span className="font-mono font-semibold text-slate-900">{receiptTarget.student_id || '--'}</span>
+              </div>
+              <div>
+                <span className="text-slate-500 block text-[10px] uppercase font-semibold">Payment Method</span>
+                <span className="font-semibold text-slate-900">{receiptTarget.method || 'UPI'}</span>
+              </div>
+              <div>
+                <span className="text-slate-500 block text-[10px] uppercase font-semibold">Transaction Ref</span>
+                <span className="font-mono text-slate-900">{receiptTarget.txn_id || '--'}</span>
+              </div>
+              <div className="col-span-2">
+                <span className="text-slate-500 block text-[10px] uppercase font-semibold">Notes</span>
+                <span className="text-slate-700">{receiptTarget.notes || 'Fee payment received'}</span>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between p-3.5 rounded-lg bg-emerald-50 border border-emerald-200 mb-5">
+              <span className="text-xs font-bold text-emerald-900 uppercase">Amount Paid</span>
+              <span className="font-mono text-xl font-extrabold text-emerald-700">
+                ₹{formatCurrency(receiptTarget.amount)}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap justify-end gap-2 print:hidden">
+              <button
+                type="button"
+                onClick={() => setReceiptTarget(null)}
+                className="px-3.5 py-1.5 rounded border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-100 cursor-pointer"
+              >
+                Close
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const { jsPDF } = await import('jspdf')
+                  const doc = new jsPDF({ unit: 'pt', format: 'a5' })
+                  doc.setFontSize(14)
+                  doc.text('Bixcel Institute of Technologies Pvt. Ltd.', 32, 42)
+                  doc.setFontSize(10)
+                  doc.text('Official Fee Payment Receipt', 32, 58)
+                  doc.line(32, 68, 388, 68)
+                  doc.text(`Receipt No: ${receiptTarget.receipt_no || '--'}`, 32, 90)
+                  doc.text(`Date: ${String(receiptTarget.payment_date || '').slice(0, 10) || '--'}`, 240, 90)
+                  doc.text(`Student: ${receiptTarget.student_name || '--'} (${receiptTarget.student_id || '--'})`, 32, 112)
+                  doc.text(`Method: ${receiptTarget.method || 'UPI'}`, 32, 132)
+                  doc.text(`Ref: ${receiptTarget.txn_id || '--'}`, 240, 132)
+                  doc.text(`Notes: ${receiptTarget.notes || 'Fee payment received'}`, 32, 152)
+                  doc.setFontSize(13)
+                  doc.text(`Amount Paid: INR ${formatCurrency(receiptTarget.amount)}`, 32, 186)
+                  doc.setFontSize(9)
+                  doc.text('Authorized Signatory — Bixcel Finance Office', 32, 235)
+                  doc.save(`Receipt-${receiptTarget.receipt_no || 'payment'}.pdf`)
+                }}
+                className="px-3.5 py-1.5 rounded border border-[#2B1B54] text-[#2B1B54] text-xs font-semibold hover:bg-slate-50 inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[15px]">download</span>
+                <span>Download PDF</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="px-3.5 py-1.5 rounded bg-[#2B1B54] text-white text-xs font-semibold hover:bg-[#3d2777] inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[15px]">print</span>
+                <span>Print Receipt</span>
               </button>
             </div>
           </div>
